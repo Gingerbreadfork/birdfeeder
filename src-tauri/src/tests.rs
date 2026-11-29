@@ -245,6 +245,33 @@ fn failed_activity_read_is_retried() {
 }
 
 #[test]
+fn open_count_that_disagrees_with_the_listing_is_read_again() {
+    let conn = db::open_in_memory().unwrap();
+    sync(
+        &conn,
+        SEEDED,
+        &repo(1),
+        Some(&activity(vec![], vec![], vec![])),
+        None,
+    );
+
+    // A star has the repo read while an issue the listing has not counted yet is open.
+    let act = activity(vec![], vec![ticket(1, "dan", "User", AFTER)], vec![]);
+    sync(&conn, LATER, &repo(2), Some(&act), None);
+    assert_eq!(views::repos(&conn).unwrap()[0].open_issues, 1);
+
+    // The issue is closed before the next listing, which again counts none.
+    let stored = db::stored_repos(&conn).unwrap();
+    assert!(apply::needs_activity(stored.get("R_1"), &repo(2)));
+
+    let closed = activity(vec![], vec![], vec![]);
+    sync(&conn, "2026-01-12T00:00:00Z", &repo(2), Some(&closed), None);
+    assert_eq!(views::repos(&conn).unwrap()[0].open_issues, 0);
+    let stored = db::stored_repos(&conn).unwrap();
+    assert!(!apply::needs_activity(stored.get("R_1"), &repo(2)));
+}
+
+#[test]
 fn downloads_are_tallied_per_day_without_ignored_assets() {
     let conn = db::open_in_memory().unwrap();
     let act = activity(vec![], vec![], vec![]);

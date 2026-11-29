@@ -258,8 +258,11 @@ pub fn repo(
         let star_cursor = (seeded.is_none() && act.stargazers.page_info.has_next_page)
             .then(|| act.stargazers.page_info.end_cursor.clone())
             .flatten();
+        // The total kept is the one these counts add up to, so a listing that
+        // says otherwise has the repo read again.
         conn.execute(
-            "UPDATE repos SET watchers = ?1, open_issues = ?2, open_prs = ?3, release_count = ?4,
+            "UPDATE repos SET watchers = ?1, open_issues = ?2, open_prs = ?3, open_total = ?2 + ?3,
+                              release_count = ?4,
                               seeded_at = CASE WHEN ?8 THEN ?5 ELSE COALESCE(seeded_at, ?5) END,
                               star_cursor = COALESCE(?6, star_cursor)
              WHERE id = ?7",
