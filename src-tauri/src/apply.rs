@@ -12,7 +12,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::db::{self, NewEvent, StoredRepo};
-use crate::github::{Activity, Actor, Asset, Release, Repo, Thread, ThreadTarget, Ticket, Traffic};
+use crate::github::{
+    Activity, Actor, Asset, Release, Repo, Thread, ThreadTarget, Ticket, Tickets, Traffic,
+};
 
 pub const STAR_MILESTONES: &[i64] = &[
     1, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000,
@@ -224,6 +226,8 @@ pub fn repo(
         for ticket in &act.pull_requests.nodes {
             self::ticket(conn, ctx, repo, seeded, "pr", ticket, notices)?;
         }
+        forget_deleted(conn, id, "issue", &act.issues)?;
+        forget_deleted(conn, id, "pr", &act.pull_requests)?;
         for fork in &act.forks.nodes {
             let fresh = seeded.is_some_and(|s| fork.created_at.as_str() > s);
             let quiet = !fresh || ctx.is_viewer(&fork.owner.login);
@@ -441,6 +445,27 @@ fn ticket(
             actor: None,
         });
     }
+    Ok(())
+}
+
+/// Drops the stored issues or pull requests the repo no longer lists, such as a deleted issue.
+fn forget_deleted(conn: &Connection, repo_id: &str, kind: &str, listed: &Tickets) -> Result<()> {
+    // A list that was cut off says nothing about what is older than its last entry.
+    let since = if listed.page_info.has_next_page {
+        match listed.nodes.iter().map(|t| t.created_at.as_str()).min() {
+            Some(oldest) => oldest,
+            None => return Ok(()),
+        }
+    } else {
+        ""
+    };
+    let numbers: Vec<i64> = listed.nodes.iter().map(|t| t.number).collect();
+    conn.execute(
+        "DELETE FROM events
+         WHERE kind = ?1 AND repo_id = ?2 AND occurred_at > ?3
+           AND number NOT IN (SELECT value FROM json_each(?4))",
+        params![kind, repo_id, since, serde_json::to_string(&numbers)?],
+    )?;
     Ok(())
 }
 

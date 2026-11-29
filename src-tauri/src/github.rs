@@ -528,8 +528,8 @@ pub struct Activity {
     pub open_pull_requests: Count,
     pub releases: Count,
     pub stargazers: Stargazers,
-    pub issues: Nodes<Ticket>,
-    pub pull_requests: Nodes<Ticket>,
+    pub issues: Tickets,
+    pub pull_requests: Tickets,
     pub forks: Nodes<Fork>,
 }
 
@@ -558,6 +558,14 @@ pub struct Person {
     pub name: Option<String>,
     pub company: Option<String>,
     pub followers: Count,
+}
+
+/// The newest issues or pull requests of a repo.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tickets {
+    pub page_info: PageInfo,
+    pub nodes: Vec<Ticket>,
 }
 
 /// An issue or a pull request.

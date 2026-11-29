@@ -68,8 +68,8 @@ fn activity(stars: Vec<Value>, issues: Vec<Value>, prs: Vec<Value>) -> Activity 
         "openPullRequests": { "totalCount": prs.len() },
         "releases": { "totalCount": 0 },
         "stargazers": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "edges": stars },
-        "issues": { "nodes": issues },
-        "pullRequests": { "nodes": prs },
+        "issues": { "pageInfo": { "hasNextPage": false }, "nodes": issues },
+        "pullRequests": { "pageInfo": { "hasNextPage": false }, "nodes": prs },
         "forks": { "nodes": [] }
     }))
     .unwrap()
@@ -269,6 +269,36 @@ fn open_count_that_disagrees_with_the_listing_is_read_again() {
     assert_eq!(views::repos(&conn).unwrap()[0].open_issues, 0);
     let stored = db::stored_repos(&conn).unwrap();
     assert!(!apply::needs_activity(stored.get("R_1"), &repo(2)));
+}
+
+#[test]
+fn deleted_issue_leaves_the_feed() {
+    let conn = db::open_in_memory().unwrap();
+    let one = activity(vec![], vec![ticket(1, "ann", "User", BEFORE)], vec![]);
+    sync(&conn, SEEDED, &repo(0), Some(&one), None);
+    let both = activity(
+        vec![],
+        vec![
+            ticket(2, "dan", "User", AFTER),
+            ticket(1, "ann", "User", BEFORE),
+        ],
+        vec![],
+    );
+    sync(&conn, LATER, &repo(0), Some(&both), None);
+    assert_eq!(events(&conn, "issue").len(), 2);
+    assert_eq!(db::unread_count(&conn).unwrap(), 1);
+
+    // A list that was cut off cannot speak for the older issue it did not reach.
+    let mut newest = activity(vec![], vec![ticket(2, "dan", "User", AFTER)], vec![]);
+    newest.issues.page_info.has_next_page = true;
+    sync(&conn, LATER, &repo(0), Some(&newest), None);
+    assert_eq!(events(&conn, "issue").len(), 2);
+
+    sync(&conn, "2026-01-12T00:00:00Z", &repo(0), Some(&one), None);
+    let left = events(&conn, "issue");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].number, Some(1));
+    assert_eq!(db::unread_count(&conn).unwrap(), 0);
 }
 
 #[test]

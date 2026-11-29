@@ -12,9 +12,11 @@ query Activity($ids: [ID!]!, $starPage: Int!) {
         edges { starredAt node { login avatarUrl } }
       }
       issues(first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
+        pageInfo { hasNextPage }
         nodes { number title url createdAt author { __typename login avatarUrl } }
       }
       pullRequests(first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
+        pageInfo { hasNextPage }
         nodes { number title url createdAt author { __typename login avatarUrl } }
       }
       forks(first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
