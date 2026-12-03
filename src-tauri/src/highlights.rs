@@ -21,6 +21,8 @@ use crate::hackernews::Story;
 /// Followers a visitor needs before they count as a rare bird, and as a very rare one.
 pub const RARE: i64 = 1_000;
 pub const VERY_RARE: i64 = 10_000;
+/// Stars a visitor's own repository needs before it is mentioned.
+pub const NOTED_REPO: i64 = 1_000;
 
 const STREAK_MARKS: &[i64] = &[7, 14, 30, 50, 100, 200, 365, 500, 730, 1_000];
 /// A day has to bring at least this many stars before it can be called a record.
@@ -1067,24 +1069,35 @@ pub struct Visitor {
     pub name: Option<String>,
     pub company: Option<String>,
     pub followers: i64,
+    /// Whether the signed-in user follows them.
+    pub following: bool,
+    /// Their most starred repository, when it is starred well enough to mention.
+    pub top_repo: Option<String>,
+    pub top_repo_stars: Option<i64>,
     /// `star`, `fork` or `follower`.
     pub kind: String,
     pub repo: Option<String>,
     pub when: String,
 }
 
-/// The visitors with the most followers of their own.
+/// The visitors worth knowing about: the well followed, the ones the user follows,
+/// and the ones with a well-starred repository of their own.
 pub fn notable_visitors(conn: &Connection, limit: i64) -> Result<Vec<Visitor>> {
     let mut stmt = conn.prepare(
-        "SELECT e.actor, e.actor_avatar, p.name, p.company, p.followers, e.kind,
-                COALESCE(r.name, e.repo), MAX(e.occurred_at)
+        "SELECT e.actor, e.actor_avatar, p.name, p.company, COALESCE(p.followers, 0), e.kind,
+                COALESCE(r.name, e.repo), MAX(e.occurred_at), COALESCE(p.following, 0),
+                p.top_repo, p.top_repo_stars
          FROM events e
          JOIN people p ON p.login = e.actor
          LEFT JOIN repos r ON r.id = e.repo_id
-         WHERE e.kind IN ('star', 'fork', 'follower') AND p.followers >= 100
-         GROUP BY e.actor ORDER BY p.followers DESC LIMIT ?1",
+         WHERE e.kind IN ('star', 'fork', 'follower')
+           AND (p.followers >= 100 OR p.following = 1 OR p.top_repo_stars >= ?2)
+         GROUP BY e.actor
+         ORDER BY MAX(COALESCE(p.followers, 0), COALESCE(p.top_repo_stars, 0)) DESC LIMIT ?1",
     )?;
-    let rows = stmt.query_map([limit], |r| {
+    let rows = stmt.query_map([limit, NOTED_REPO], |r| {
+        let stars: Option<i64> = r.get(10)?;
+        let noted = stars.is_some_and(|n| n >= NOTED_REPO);
         Ok(Visitor {
             login: r.get(0)?,
             avatar: r.get(1)?,
@@ -1094,41 +1107,79 @@ pub fn notable_visitors(conn: &Connection, limit: i64) -> Result<Vec<Visitor>> {
             kind: r.get(5)?,
             repo: r.get(6)?,
             when: r.get(7)?,
+            following: r.get(8)?,
+            top_repo: r.get::<_, Option<String>>(9)?.filter(|_| noted),
+            top_repo_stars: stars.filter(|_| noted),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// What to add to a notification about someone, given how well followed they are.
+/// What to add to a notification about someone: their following, and a well-starred
+/// repository of their own.
 pub fn introduce(conn: &Connection, notice: &mut Notice) -> Result<()> {
-    let Some(login) = &notice.actor else {
+    let Some(login) = notice.actor.clone() else {
         return Ok(());
     };
-    let found: Option<(Option<String>, Option<String>, Option<i64>)> = conn
+    type Profile = (
+        Option<String>,
+        Option<String>,
+        Option<i64>,
+        Option<bool>,
+        Option<String>,
+        Option<i64>,
+    );
+    let (name, company, followers, following, top_repo, top_repo_stars) = conn
         .query_row(
-            "SELECT name, company, followers FROM people WHERE login = ?1",
-            [login],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            "SELECT name, company, followers, following, top_repo, top_repo_stars
+             FROM people WHERE login = ?1",
+            [&login],
+            |r| -> rusqlite::Result<Profile> {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
-        .optional()?;
-    let Some((name, company, Some(followers))) = found else {
-        return Ok(());
-    };
-    if followers < 100 {
-        return Ok(());
+        .optional()?
+        .unwrap_or_default();
+    let followers = followers.unwrap_or(0);
+    let who = name.filter(|n| !n.is_empty()).unwrap_or(login.clone());
+
+    let mut said: Vec<String> = Vec::new();
+    if followers >= 100 {
+        let mut line = format!("{who} is followed by {}", group_digits(followers));
+        if let Some(company) = company.map(|c| c.trim().trim_start_matches('@').to_string())
+            && !company.is_empty()
+        {
+            line += &format!(" and works at {company}");
+        }
+        said.push(format!("{line}."));
     }
-    let who = name
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| login.clone());
-    let mut line = format!("{who} is followed by {}", group_digits(followers));
-    if let Some(company) = company.map(|c| c.trim().trim_start_matches('@').to_string())
-        && !company.is_empty()
+    if let (Some(repo), Some(stars)) = (top_repo, top_repo_stars)
+        && stars >= NOTED_REPO
     {
-        line += &format!(" and works at {company}");
+        let subject = if said.is_empty() {
+            format!("{who} maintains")
+        } else {
+            "They maintain".to_string()
+        };
+        said.push(format!(
+            "{subject} {repo}, which has {} stars.",
+            group_digits(stars)
+        ));
     }
-    notice.body = format!("{line}.");
+    if !said.is_empty() {
+        notice.body = said.join(" ");
+    }
     if followers >= RARE {
         notice.title = format!("Rare bird: {}", notice.title);
+    } else if following == Some(true) {
+        notice.title = format!("Someone you follow: {}", notice.title);
     }
     Ok(())
 }

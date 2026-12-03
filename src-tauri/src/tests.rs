@@ -1436,6 +1436,37 @@ fn well_followed_visitors_are_introduced() {
 }
 
 #[test]
+fn a_visitor_is_introduced_by_more_than_their_following() {
+    let conn = db::open_in_memory().unwrap();
+    conn.execute_batch(
+        "INSERT INTO people (login, followers, fetched_at, following, top_repo, top_repo_stars)
+         VALUES ('finch', 40, '', 1, 'finch/nest', 12),
+                ('heron', 250, '', 0, 'heron/pond', 4200),
+                ('wren', 12, '', 0, NULL, NULL);",
+    )
+    .unwrap();
+    let notice = |who: &str| Notice {
+        kind: "star",
+        title: format!("{who} starred tool"),
+        body: "38 stars".into(),
+        actor: Some(who.into()),
+    };
+
+    let mut followed = notice("finch");
+    crate::highlights::introduce(&conn, &mut followed).unwrap();
+    assert_eq!(followed.title, "Someone you follow: finch starred tool");
+    assert_eq!(followed.body, "38 stars");
+
+    let mut maintainer = notice("heron");
+    crate::highlights::introduce(&conn, &mut maintainer).unwrap();
+    assert_eq!(maintainer.title, "heron starred tool");
+    assert_eq!(
+        maintainer.body,
+        "heron is followed by 250. They maintain heron/pond, which has 4,200 stars."
+    );
+}
+
+#[test]
 fn stories_are_reported_when_new_and_when_they_climb() {
     use crate::hackernews::Story;
     use crate::highlights::note_stories;
@@ -1579,6 +1610,9 @@ fn two_connections_migrate_a_database_only_once() {
             "ALTER TABLE repos DROP COLUMN traffic_tried_at;
              ALTER TABLE repos DROP COLUMN stargazers_at;
              ALTER TABLE repos DROP COLUMN stars_unlisted;
+             ALTER TABLE people DROP COLUMN following;
+             ALTER TABLE people DROP COLUMN top_repo;
+             ALTER TABLE people DROP COLUMN top_repo_stars;
              PRAGMA user_version = 0;",
         )
         .unwrap();

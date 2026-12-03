@@ -568,9 +568,25 @@ impl Sample<'_> {
                 .iter()
                 .find(|(login, ..)| login == bird)
                 .map_or((3 + (hash(bird) % 190) as i64, None), |(_, n, c)| (*n, *c));
+            let (following, top_repo) = match *bird {
+                "kestrel" => (false, Some(("falconry/hood", 25_300))),
+                "waxwing" => (true, Some(("cedar-works/berry", 4_120))),
+                "wagtail" | "dipper" => (true, None),
+                _ => (false, None),
+            };
             self.conn.execute(
-                "INSERT INTO people (login, company, followers, fetched_at) VALUES (?1, ?2, ?3, ?4)",
-                params![bird, company, followers, stamp(self.now - Duration::days(i as i64))],
+                "INSERT INTO people
+                   (login, company, followers, fetched_at, following, top_repo, top_repo_stars)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    bird,
+                    company,
+                    followers,
+                    stamp(self.now - Duration::days(i as i64)),
+                    following,
+                    top_repo.map(|r| r.0),
+                    top_repo.map(|r| r.1),
+                ],
             )?;
         }
         Ok(())

@@ -49,6 +49,11 @@ export interface WatchEvent {
   actor_avatar: string | null;
   actor_followers: number | null;
   actor_company: string | null;
+  /** Whether the signed-in user follows the actor. */
+  actor_following: boolean;
+  /** The actor's most starred repository of their own, and its stars. */
+  actor_repo: string | null;
+  actor_repo_stars: number | null;
   subject: string | null;
   number: number | null;
   count: number;
@@ -171,6 +176,9 @@ export interface Visitor {
   name: string | null;
   company: string | null;
   followers: number;
+  following: boolean;
+  top_repo: string | null;
+  top_repo_stars: number | null;
   kind: Kind;
   repo: string | null;
   when: string;

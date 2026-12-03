@@ -143,6 +143,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE repos ADD COLUMN traffic_tried_at TEXT",
     "ALTER TABLE repos ADD COLUMN stargazers_at TEXT;
      ALTER TABLE repos ADD COLUMN stars_unlisted INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE people ADD COLUMN following INTEGER;
+     ALTER TABLE people ADD COLUMN top_repo TEXT;
+     ALTER TABLE people ADD COLUMN top_repo_stars INTEGER",
 ];
 
 /// Creates the tables and applies the changes this database has not had yet. The write lock
@@ -433,6 +436,11 @@ pub struct Event {
     /// How many people follow the actor, once their profile has been read.
     pub actor_followers: Option<i64>,
     pub actor_company: Option<String>,
+    /// Whether the signed-in user follows the actor.
+    pub actor_following: bool,
+    /// The actor's most starred repository of their own, and its stars.
+    pub actor_repo: Option<String>,
+    pub actor_repo_stars: Option<i64>,
     pub subject: Option<String>,
     pub number: Option<i64>,
     pub count: i64,
@@ -487,7 +495,7 @@ pub fn events(conn: &Connection, q: &EventQuery) -> Result<Vec<Event>> {
     let sql = format!(
         "SELECT e.id, e.kind, e.repo_id, COALESCE(r.name, e.repo), e.actor, e.actor_avatar,
                 e.subject, e.number, e.count, e.url, e.meta, e.occurred_at, e.read,
-                p.followers, p.company
+                p.followers, p.company, p.following, p.top_repo, p.top_repo_stars
          FROM events e
          LEFT JOIN repos r ON r.id = e.repo_id
          LEFT JOIN people p ON p.login = e.actor
@@ -516,6 +524,9 @@ pub fn events(conn: &Connection, q: &EventQuery) -> Result<Vec<Event>> {
             read: r.get(12)?,
             actor_followers: r.get(13)?,
             actor_company: r.get(14)?,
+            actor_following: r.get::<_, Option<bool>>(15)?.unwrap_or(false),
+            actor_repo: r.get(16)?,
+            actor_repo_stars: r.get(17)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

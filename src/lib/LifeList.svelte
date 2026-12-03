@@ -27,6 +27,12 @@
     return `${did[v.kind] ?? v.kind}${repo}`;
   }
 
+  /** Who a visitor is, in a few words: the repository they are known for, or where they work. */
+  function known(v: Visitor): string {
+    if (v.top_repo) return `Maintains ${v.top_repo}, `;
+    return v.company ? `${v.company.trim().replace(/^@/, "")}, ` : "";
+  }
+
   function avatar(url: string): string {
     return url.startsWith("https://") ? `${url}${url.includes("?") ? "&" : "?"}s=64` : url;
   }
@@ -83,7 +89,7 @@
   {#if list.visitors.length}
     <section class="panel">
       <header>
-        <h2>Most-followed visitors</h2>
+        <h2>Notable visitors</h2>
         <p class="muted key">
           <Bird size={18} perch={false} /> marks a rare bird, with 1,000 followers or more
         </p>
@@ -94,11 +100,11 @@
             <button onclick={() => open(`https://github.com/${v.login}`)}>
               {#if v.avatar}<img src={avatar(v.avatar)} alt="" width="32" height="32" loading="lazy" />{/if}
               <span class="who">
-                <strong>{v.name || v.login}</strong>
-                <span class="muted">
-                  {v.company ? `${v.company.trim().replace(/^@/, "")}, ` : ""}{action(v)}
-                  {ago(v.when, watcher.now)}
-                </span>
+                <strong>
+                  {v.name || v.login}
+                  {#if v.following}<span class="tag">You follow them</span>{/if}
+                </strong>
+                <span class="muted">{known(v)}{action(v)} {ago(v.when, watcher.now)}</span>
               </span>
               <span class="rare">
                 {#if v.followers >= 1000}
@@ -117,6 +123,7 @@
       </ul>
     </section>
   {/if}
+
 {/if}
 
 <style>
@@ -263,6 +270,13 @@
     flex-direction: column;
     min-width: 0;
     flex: 1;
+  }
+
+  .tag {
+    margin-left: 6px;
+    color: var(--seed-ink);
+    font-size: var(--fs-sm);
+    font-weight: 650;
   }
 
   .who .muted {

@@ -470,7 +470,7 @@ pub fn downloads(conn: &Connection, ignore: &[String]) -> Result<Downloads> {
 #[derive(Debug, Serialize)]
 pub struct LifeList {
     pub sightings: Vec<Sighting>,
-    /// The best-followed people who have starred, forked or followed.
+    /// The most notable people who have starred, forked or followed.
     pub visitors: Vec<Visitor>,
 }
 

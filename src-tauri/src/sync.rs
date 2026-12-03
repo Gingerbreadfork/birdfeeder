@@ -580,7 +580,7 @@ async fn sync_people(
         let mut stmt = conn.prepare(
             "SELECT actor FROM events
              WHERE actor IS NOT NULL AND kind IN ('star', 'fork', 'follower', 'issue', 'pr', 'inbox')
-               AND actor NOT IN (SELECT login FROM people)
+               AND actor NOT IN (SELECT login FROM people WHERE following IS NOT NULL)
              GROUP BY actor ORDER BY MAX(occurred_at) DESC LIMIT ?1",
         )?;
         stmt.query_map([PEOPLE_PER_SYNC], |r| r.get(0))?
@@ -605,15 +605,20 @@ async fn sync_people(
         let now = now_utc();
         for login in chunk {
             let person = found.iter().find(|p| p.login.eq_ignore_ascii_case(login));
+            let top = person.and_then(|p| p.top_repo());
             conn.execute(
-                "INSERT OR REPLACE INTO people (login, name, company, followers, fetched_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO people
+                   (login, name, company, followers, fetched_at, following, top_repo, top_repo_stars)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 rusqlite::params![
                     login,
                     person.and_then(|p| p.name.as_deref()),
                     person.and_then(|p| p.company.as_deref()),
                     person.map(|p| p.followers.total),
-                    now
+                    now,
+                    person.is_some_and(|p| p.viewer_is_following),
+                    top.map(|r| r.name_with_owner.as_str()),
+                    top.map(|r| r.stargazer_count),
                 ],
             )?;
         }

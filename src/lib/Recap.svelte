@@ -1,7 +1,7 @@
 <script lang="ts">
   import Bird from "./Bird.svelte";
   import { clock } from "./format";
-  import { describe, isSpecial, type Part } from "./kinds";
+  import { describe, isNotable, isSpecial, type Part } from "./kinds";
   import { watcher } from "./state.svelte";
 
   const HOUR = 3_600_000;
@@ -17,7 +17,8 @@
   /** The one or two most notable arrivals by name, and a count of the rest. */
   const sentence = $derived.by(() => {
     if (!recap) return "";
-    const notable = [...recap.events].sort((a, b) => Number(isSpecial(b)) - Number(isSpecial(a)));
+    const weight = (e: (typeof recap.events)[number]) => (isSpecial(e) ? 2 : isNotable(e) ? 1 : 0);
+    const notable = [...recap.events].sort((a, b) => weight(b) - weight(a));
     const named = notable.slice(0, 2).map((e) => plain(describe(e, watcher.login).parts));
     const rest = recap.events.length - named.length;
     if (rest > 0) return `${named.join(", ")} and ${rest} more.`;

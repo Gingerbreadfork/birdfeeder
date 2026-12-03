@@ -15,6 +15,9 @@ const RELEASES_QUERY: &str = include_str!("queries/releases.graphql");
 const RELEASE_PAGE_QUERY: &str = include_str!("queries/release_page.graphql");
 const STARGAZERS_QUERY: &str = include_str!("queries/stargazers.graphql");
 const FOLLOWERS_QUERY: &str = include_str!("queries/followers.graphql");
+const PERSON_FIELDS: &str = "login name company followers { totalCount } viewerIsFollowing \
+    repositories(first: 1, ownerAffiliations: OWNER, isFork: false, \
+    orderBy: { field: STARGAZERS, direction: DESC }) { nodes { nameWithOwner stargazerCount } }";
 const CONTRIBUTIONS_QUERY: &str = "{ viewer { contributionsCollection { contributionCalendar \
     { weeks { contributionDays { date contributionCount } } } } } }";
 
@@ -368,11 +371,7 @@ impl GitHub {
             .map(|i| format!("$l{i}: String!"))
             .collect();
         let asked: Vec<String> = (0..logins.len())
-            .map(|i| {
-                format!(
-                    "u{i}: user(login: $l{i}) {{ login name company followers {{ totalCount }} }}"
-                )
-            })
+            .map(|i| format!("u{i}: user(login: $l{i}) {{ {PERSON_FIELDS} }}"))
             .collect();
         let query = format!("query({}) {{ {} }}", declared.join(", "), asked.join(" "));
         let variables: serde_json::Map<String, Value> = logins
@@ -586,11 +585,30 @@ pub struct StarEdge {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Person {
     pub login: String,
     pub name: Option<String>,
     pub company: Option<String>,
     pub followers: Count,
+    #[serde(default)]
+    pub viewer_is_following: bool,
+    /// Their most starred repository of their own, when they have one.
+    #[serde(default)]
+    pub repositories: Option<Nodes<OwnRepo>>,
+}
+
+impl Person {
+    pub fn top_repo(&self) -> Option<&OwnRepo> {
+        self.repositories.as_ref()?.nodes.first()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnRepo {
+    pub name_with_owner: String,
+    pub stargazer_count: i64,
 }
 
 /// The newest issues or pull requests of a repo.

@@ -37,7 +37,8 @@ a notification, because nobody needs that before coffee.
 
 **Tells you who they are.** Anyone with a following of their own arrives with it: how many
 people follow them, and where they work. Someone followed by a thousand people or more is a
-rare bird, and gets called one.
+rare bird, and gets called one. Someone you follow yourself is pointed out, and so is anyone
+who maintains a repository with a thousand stars of its own.
 
 **Shows what is nearly yours.** *Up next* lists the milestones you will reach soonest, how
 far off each one is, and roughly when you will get there at the pace of the last month. One
@@ -223,7 +224,7 @@ whole day with the button beside its date.
 
 The chips above the list filter by kind. The grid on the overview filters by kind and day.
 A repository's page has a button that narrows the list to that repository. The life list
-has its own tab, along with the best-followed people who have come by.
+has its own tab, along with the most notable people who have come by.
 
 Ctrl+R checks now. Ctrl+1 to Ctrl+5 switch tabs. Esc clears the filters. Ctrl+Q quits.
 

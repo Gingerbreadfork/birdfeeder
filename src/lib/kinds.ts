@@ -56,9 +56,19 @@ export function laneColor(lane: Lane | null): string {
 /** Followers a visitor needs before they are pointed out, and before they count as rare. */
 const NOTED = 100;
 const RARE = 1000;
+/** Stars a visitor's own repository needs before it is mentioned. */
+const NOTED_REPO = 1000;
+
+const VISITS: Kind[] = ["star", "fork", "follower"];
 
 export function isRare(e: WatchEvent): boolean {
-  return (e.actor_followers ?? 0) >= RARE && (e.kind === "star" || e.kind === "fork" || e.kind === "follower");
+  return (e.actor_followers ?? 0) >= RARE && VISITS.includes(e.kind);
+}
+
+/** A visitor worth a second look: rare, followed by you, or with a well-starred repository. */
+export function isNotable(e: WatchEvent): boolean {
+  if (!VISITS.includes(e.kind)) return false;
+  return isRare(e) || e.actor_following || (e.actor_repo_stars ?? 0) >= NOTED_REPO;
 }
 
 /** Events worth a little ceremony: milestones, records, life-list entries and rare visitors. */
@@ -129,13 +139,23 @@ const INBOX_HEADLINE: Record<string, string> = {
   approval_requested: "Deployment approval requested in",
 };
 
-/** A line about who a visitor is, for the ones with a following of their own. */
+/** A line about who a visitor is: their following, and a well-starred repository of their own. */
 function introduction(e: WatchEvent): Part[] | undefined {
   const followers = e.actor_followers ?? 0;
-  if (followers < NOTED) return undefined;
-  const company = e.actor_company?.trim().replace(/^@/, "");
-  const line = `${num(followers)} followers${company ? `, works at ${company}` : ""}`;
-  return followers >= RARE ? [{ tag: "Rare bird." }, ` ${line}`] : [line];
+  const said: string[] = [];
+  if (followers >= NOTED) {
+    const company = e.actor_company?.trim().replace(/^@/, "");
+    said.push(`${num(followers)} followers${company ? `, works at ${company}` : ""}`);
+  }
+  const stars = e.actor_repo_stars ?? 0;
+  if (e.actor_repo && stars >= NOTED_REPO) {
+    said.push(`Maintains ${e.actor_repo}, ${num(stars)} stars`);
+  }
+
+  const tag = followers >= RARE ? "Rare bird." : e.actor_following ? "You follow them." : null;
+  const line = said.join(". ");
+  if (tag) return line ? [{ tag }, ` ${line}`] : [{ tag }];
+  return line ? [line] : undefined;
 }
 
 /**
