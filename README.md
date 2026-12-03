@@ -47,6 +47,9 @@ opened. Choose one and the list narrows to everything they have done.
 **Finds it again.** Type a name, a repository or a few words of a title above the list to
 search everything that has ever happened, which answers whether someone starred you after all.
 
+**Welcomes a sponsor.** A new sponsor on GitHub Sponsors arrives like a milestone, with the
+bird, the seed, and what they pledged. One who stops is written down quietly.
+
 **Shows what is nearly yours.** *Up next* lists the milestones you will reach soonest, how
 far off each one is, and roughly when you will get there at the pace of the last month. One
 star to go is a good reason to keep an eye on things.
@@ -65,7 +68,8 @@ yours to edit.
 
 **Keeps a life list.** Birders keep a list of every species they have seen. Yours has
 twenty entries, from the first fork to fifty stars in a day, ticked off as they happen.
-The open ones show how close you are.
+The open ones show how close you are. An account on GitHub Sponsors has one more, for its
+first sponsor.
 
 <p align="center">
   <picture>
@@ -255,7 +259,8 @@ saw last time. Only repositories that changed are read in detail. On a small acc
 check where nothing happened costs five requests against GitHub's allowance of five
 thousand an hour, and one more for every ten repositories that publish releases. Traffic
 costs three requests per repository and is read at most every three hours, and a visitor's
-profile is read once, the first time they turn up.
+profile is read once, the first time they turn up. An account that can be sponsored costs
+one more request each check. One that cannot is asked about once a day.
 
 GitHub does not say who took a star back, so the app keeps each repository's list of
 stargazers and looks for the name that has gone from it. A short list arrives with every

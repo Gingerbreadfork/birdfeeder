@@ -624,6 +624,16 @@ pub fn life_list(conn: &Connection) -> Result<Vec<Sighting>> {
             None,
         ),
     );
+    // An account that cannot be sponsored is not shown an entry it can never tick.
+    let sponsor = first_event(conn, &format!("e.kind = 'sponsor' AND {other}"), viewer)?;
+    if sponsor.is_some() || db::meta_get(conn, "sponsors_listed")?.as_deref() == Some("1") {
+        add(
+            "fed-in-return",
+            "Fed in return",
+            "Someone sponsors you through GitHub Sponsors.",
+            (sponsor, None),
+        );
+    }
     add(
         "century",
         "Century",

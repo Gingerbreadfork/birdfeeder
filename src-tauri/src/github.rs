@@ -18,6 +18,12 @@ const FOLLOWERS_QUERY: &str = include_str!("queries/followers.graphql");
 const PERSON_FIELDS: &str = "login name company followers { totalCount } viewerIsFollowing \
     repositories(first: 1, ownerAffiliations: OWNER, isFork: false, \
     orderBy: { field: STARGAZERS, direction: DESC }) { nodes { nameWithOwner stargazerCount } }";
+const SPONSORS_QUERY: &str = "{ viewer { sponsorsListing { name } sponsors { totalCount } \
+    sponsorsActivities(first: 100, period: ALL, includePrivate: true, \
+    orderBy: { field: TIMESTAMP, direction: DESC }, \
+    actions: [NEW_SPONSORSHIP, CANCELLED_SPONSORSHIP, TIER_CHANGE]) { nodes { action timestamp \
+    sponsor { ... on User { login avatarUrl } ... on Organization { login avatarUrl } } \
+    sponsorsTier { name monthlyPriceInDollars isOneTime } } } } }";
 const CONTRIBUTIONS_QUERY: &str = "{ viewer { contributionsCollection { contributionCalendar \
     { weeks { contributionDays { date contributionCount } } } } } }";
 
@@ -384,6 +390,35 @@ impl GitHub {
         Ok(found.into_values().flatten().collect())
     }
 
+    /// Who sponsors the account, and the sponsorships that began, changed or ended.
+    pub async fn sponsors(&self) -> ApiResult<Sponsors> {
+        #[derive(Deserialize)]
+        struct Data {
+            viewer: Viewer,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Viewer {
+            sponsors_listing: Option<Value>,
+            sponsors: Count,
+            sponsors_activities: Nodes<Option<SponsorActivity>>,
+        }
+        let viewer = self
+            .graphql::<Data>(SPONSORS_QUERY, json!({}))
+            .await?
+            .viewer;
+        Ok(Sponsors {
+            listed: viewer.sponsors_listing.is_some(),
+            total: viewer.sponsors.total,
+            activities: viewer
+                .sponsors_activities
+                .nodes
+                .into_iter()
+                .flatten()
+                .collect(),
+        })
+    }
+
     /// The account's own contributions for each day of the last year, oldest first.
     pub async fn contributions(&self) -> ApiResult<Vec<(String, i64)>> {
         #[derive(Deserialize)]
@@ -609,6 +644,34 @@ impl Person {
 pub struct OwnRepo {
     pub name_with_owner: String,
     pub stargazer_count: i64,
+}
+
+/// The account's standing on GitHub Sponsors.
+#[derive(Debug, Clone)]
+pub struct Sponsors {
+    /// Whether the account can be sponsored at all.
+    pub listed: bool,
+    pub total: i64,
+    pub activities: Vec<SponsorActivity>,
+}
+
+/// A sponsorship that began, changed or ended.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SponsorActivity {
+    /// `NEW_SPONSORSHIP`, `TIER_CHANGE` or `CANCELLED_SPONSORSHIP`.
+    pub action: String,
+    pub timestamp: Option<String>,
+    pub sponsor: Option<Actor>,
+    pub sponsors_tier: Option<SponsorTier>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SponsorTier {
+    pub name: String,
+    pub monthly_price_in_dollars: i64,
+    pub is_one_time: bool,
 }
 
 /// The newest issues or pull requests of a repo.

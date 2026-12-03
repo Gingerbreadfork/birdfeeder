@@ -30,6 +30,7 @@
     { key: "pr", label: "New pull requests" },
     { key: "fork", label: "New forks" },
     { key: "follower", label: "New followers" },
+    { key: "sponsor", label: "New sponsors" },
     { key: "inbox", label: "Mentions, replies and review requests" },
     { key: "release", label: "Releases published by someone else" },
     { key: "downloads", label: "Release downloads" },

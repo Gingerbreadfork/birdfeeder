@@ -1556,6 +1556,71 @@ fn familiar_faces_are_the_people_who_come_back() {
 }
 
 #[test]
+fn a_new_sponsor_is_announced_and_one_who_leaves_is_not() {
+    use crate::github::Sponsors;
+    let conn = db::open_in_memory().unwrap();
+    sign_in(&conn, 0);
+    let ignore = ignore();
+    let act = |action: &str, who: &str, at: &str, once: bool| {
+        json!({
+            "action": action,
+            "timestamp": at,
+            "sponsor": { "login": who, "avatarUrl": null },
+            "sponsorsTier": { "name": "Seed", "monthlyPriceInDollars": 5, "isOneTime": once }
+        })
+    };
+    let news = |acts: Vec<Value>| Sponsors {
+        listed: true,
+        total: 1,
+        activities: serde_json::from_value(json!(acts)).unwrap(),
+    };
+    let on_list = |conn: &Connection| {
+        let list = crate::highlights::life_list(conn).unwrap();
+        list.into_iter().find(|s| s.id == "fed-in-return")
+    };
+    assert!(on_list(&conn).is_none());
+
+    // Sponsors from before the first look are history.
+    let mut notices = Vec::new();
+    let first = news(vec![act("NEW_SPONSORSHIP", "ann", BEFORE, false)]);
+    apply::sponsors(&conn, &ctx(SEEDED, &ignore), &first, &mut notices).unwrap();
+    assert!(notices.is_empty());
+    assert!(events(&conn, "sponsor")[0].read);
+    assert!(on_list(&conn).unwrap().seen);
+
+    let second = news(vec![
+        act("NEW_SPONSORSHIP", "cat", AFTER, false),
+        act("NEW_SPONSORSHIP", "dan", AFTER, true),
+        act("TIER_CHANGE", "ann", AFTER, false),
+        act(
+            "CANCELLED_SPONSORSHIP",
+            "ann",
+            "2026-01-10T09:00:00Z",
+            false,
+        ),
+        act("NEW_SPONSORSHIP", "ann", BEFORE, false),
+    ]);
+    for _ in 0..2 {
+        apply::sponsors(&conn, &ctx(LATER, &ignore), &second, &mut notices).unwrap();
+    }
+    let said: Vec<(&str, &str)> = notices
+        .iter()
+        .map(|n| (n.title.as_str(), n.body.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("cat sponsors you", "$5 a month"),
+            ("dan sponsored you", "$5, one time")
+        ]
+    );
+    assert_eq!(events(&conn, "sponsor").len(), 4);
+    let left = events(&conn, "unsponsor");
+    assert_eq!(left.len(), 1);
+    assert!(left[0].read);
+}
+
+#[test]
 fn stories_are_reported_when_new_and_when_they_climb() {
     use crate::hackernews::Story;
     use crate::highlights::note_stories;

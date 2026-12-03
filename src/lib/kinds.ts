@@ -71,10 +71,10 @@ export function isNotable(e: WatchEvent): boolean {
   return isRare(e) || e.actor_following || (e.actor_repo_stars ?? 0) >= NOTED_REPO;
 }
 
-/** Events worth a little ceremony: milestones, records, life-list entries and rare visitors. */
+/** Events worth a little ceremony: milestones, records, life-list entries, sponsors and rare visitors. */
 export function isSpecial(e: WatchEvent): boolean {
   return (
-    ["milestone", "sighting", "record", "story"].includes(e.kind) ||
+    ["milestone", "sighting", "record", "story", "sponsor"].includes(e.kind) ||
     Boolean(e.meta?.sighting) ||
     isRare(e)
   );
@@ -82,11 +82,11 @@ export function isSpecial(e: WatchEvent): boolean {
 
 /** Kinds marked with the bird instead of a square, since no event colour is theirs. */
 export function hasBirdMarker(e: WatchEvent): boolean {
-  return e.kind === "sighting" || e.kind === "record" || e.kind === "story";
+  return ["sighting", "record", "story", "sponsor"].includes(e.kind);
 }
 
 export function eventColor(e: WatchEvent): string {
-  if (e.kind === "sighting" || e.kind === "record" || e.kind === "story") return "var(--seed)";
+  if (hasBirdMarker(e)) return "var(--seed)";
   if (e.kind === "trend") return laneColor("star");
   if (e.kind === "milestone") {
     const lane = MILESTONE_LANE[e.subject ?? ""];
@@ -230,6 +230,15 @@ function sentence(e: WatchEvent, login: string | null): Described {
       return { parts: [actor, " followed you"], detail: introduction(e), byActor: true };
     case "unfollow":
       return { parts: [actor, " unfollowed you"], byActor: false };
+    case "sponsor": {
+      const once = Boolean(e.meta?.once);
+      const monthly = e.meta?.monthly as number | null | undefined;
+      const price = monthly ? (once ? `$${num(monthly)}, one time` : `$${num(monthly)} a month`) : undefined;
+      const did = e.meta?.changed ? " changed their sponsorship" : once ? " sponsored you" : " sponsors you";
+      return { parts: [actor, did], detail: price ? [price] : undefined, byActor: true };
+    }
+    case "unsponsor":
+      return { parts: [actor, " stopped sponsoring you"], byActor: false };
     case "milestone": {
       if (e.subject === "streak") {
         return { parts: [`You reached a ${num(e.count)}-day contribution streak`], byActor: false };

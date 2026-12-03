@@ -13,7 +13,8 @@ use serde_json::json;
 
 use crate::db::{self, NewEvent, StoredRepo};
 use crate::github::{
-    Activity, Actor, Asset, Release, Repo, StarEdge, Thread, ThreadTarget, Ticket, Tickets, Traffic,
+    Activity, Actor, Asset, Release, Repo, Sponsors, StarEdge, Thread, ThreadTarget, Ticket,
+    Tickets, Traffic,
 };
 
 pub const STAR_MILESTONES: &[i64] = &[
@@ -956,6 +957,78 @@ pub fn followers(
     }
     db::meta_set(conn, "followers_count", &total.to_string())?;
     db::meta_set(conn, "followers_checked_at", ctx.now)?;
+    Ok(())
+}
+
+/// What a tier costs, as it reads in a sentence.
+fn tier_price(dollars: i64, once: bool) -> String {
+    if once {
+        format!("${}, one time", group_digits(dollars))
+    } else {
+        format!("${} a month", group_digits(dollars))
+    }
+}
+
+/// Records sponsorships that began, changed or ended. Only a new one is announced.
+pub fn sponsors(
+    conn: &Connection,
+    ctx: &Ctx,
+    news: &Sponsors,
+    notices: &mut Vec<Notice>,
+) -> Result<()> {
+    let seeded = db::meta_get(conn, "sponsors_seeded_at")?;
+    for act in &news.activities {
+        let (Some(who), Some(at)) = (&act.sponsor, &act.timestamp) else {
+            continue;
+        };
+        let kind = match act.action.as_str() {
+            "NEW_SPONSORSHIP" | "TIER_CHANGE" => "sponsor",
+            "CANCELLED_SPONSORSHIP" => "unsponsor",
+            _ => continue,
+        };
+        let changed = act.action == "TIER_CHANGE";
+        let tier = act.sponsors_tier.as_ref();
+        let once = tier.is_some_and(|t| t.is_one_time);
+        let fresh = seeded.as_deref().is_some_and(|s| at.as_str() > s);
+        let quiet = !fresh || kind == "unsponsor";
+        let inserted = db::insert_event(
+            conn,
+            &NewEvent {
+                key: format!("sponsor:{}:{}:{at}", act.action, who.login),
+                kind,
+                actor: Some(who.login.clone()),
+                actor_avatar: who.avatar_url.clone(),
+                url: Some(format!("https://github.com/{}", who.login)),
+                meta: Some(json!({
+                    "tier": tier.map(|t| &t.name),
+                    "monthly": tier.map(|t| t.monthly_price_in_dollars),
+                    "once": once,
+                    "changed": changed,
+                })),
+                occurred_at: at.clone(),
+                read: quiet,
+                count: 1,
+                ..Default::default()
+            },
+        )?;
+        if inserted && !quiet && !changed {
+            let verb = if once { "sponsored" } else { "sponsors" };
+            notices.push(Notice {
+                kind: "sponsor",
+                title: format!("{} {verb} you", who.login),
+                body: match tier {
+                    Some(t) => tier_price(t.monthly_price_in_dollars, once),
+                    None => plural(news.total, "sponsor", "sponsors"),
+                },
+                actor: Some(who.login.clone()),
+            });
+        }
+    }
+    if seeded.is_none() {
+        db::meta_set(conn, "sponsors_seeded_at", ctx.now)?;
+    }
+    db::meta_set(conn, "sponsors_listed", if news.listed { "1" } else { "0" })?;
+    db::meta_set(conn, "sponsors_checked_at", ctx.now)?;
     Ok(())
 }
 

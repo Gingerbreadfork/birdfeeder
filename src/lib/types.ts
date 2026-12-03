@@ -32,6 +32,8 @@ export type Kind =
   | "downloads"
   | "follower"
   | "unfollow"
+  | "sponsor"
+  | "unsponsor"
   | "milestone"
   | "inbox"
   | "traffic"
@@ -292,6 +294,7 @@ export interface NotifyKinds {
   release: boolean;
   downloads: boolean;
   follower: boolean;
+  sponsor: boolean;
   milestone: boolean;
   inbox: boolean;
   traffic: boolean;

@@ -302,6 +302,9 @@ async fn rest(
     if let Err(e) = sync_followers(db, gh, ctx, viewer, progress, notices).await {
         soften(e, "Followers", warnings)?;
     }
+    if let Err(e) = sync_sponsors(db, gh, ctx, notices).await {
+        soften(e, "Sponsors", warnings)?;
+    }
     if settings.watch_inbox
         && let Err(e) = sync_inbox(db, gh, ctx, progress, notices).await
     {
@@ -407,6 +410,32 @@ async fn sync_followers(
     let mut conn = db.lock().unwrap();
     let tx = conn.transaction()?;
     apply::followers(&tx, ctx, &list, complete, viewer.followers, notices)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Reads sponsorships on every check for an account that can be sponsored, and looks
+/// once a day whether that has changed for one that cannot.
+async fn sync_sponsors(
+    db: &Mutex<Connection>,
+    gh: &GitHub,
+    ctx: &Ctx<'_>,
+    notices: &mut Vec<Notice>,
+) -> Result<()> {
+    let (listed, checked_at) = {
+        let conn = db.lock().unwrap();
+        (
+            db::meta_get(&conn, "sponsors_listed")?,
+            db::meta_get(&conn, "sponsors_checked_at")?,
+        )
+    };
+    if listed.as_deref() != Some("1") && !older_than(checked_at.as_deref(), Duration::hours(24)) {
+        return Ok(());
+    }
+    let news = gh.sponsors().await?;
+    let mut conn = db.lock().unwrap();
+    let tx = conn.transaction()?;
+    apply::sponsors(&tx, ctx, &news, notices)?;
     tx.commit()?;
     Ok(())
 }
@@ -579,7 +608,7 @@ async fn sync_people(
         let conn = db.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT actor FROM events
-             WHERE actor IS NOT NULL AND kind IN ('star', 'fork', 'follower', 'issue', 'pr', 'inbox')
+             WHERE actor IS NOT NULL AND kind IN ('star', 'fork', 'follower', 'sponsor', 'issue', 'pr', 'inbox')
                AND actor NOT IN (SELECT login FROM people WHERE following IS NOT NULL)
              GROUP BY actor ORDER BY MAX(occurred_at) DESC LIMIT ?1",
         )?;

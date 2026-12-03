@@ -527,6 +527,10 @@ impl Sample<'_> {
         self.event("unstar", 4300, Some("windowbox"), |e| {
             e.actor = Some("curlew".into());
         })?;
+        self.event("sponsor", 2 * 1440 + 380, None, |e| {
+            e.actor = Some("goldcrest".into());
+            e.meta = Some(json!({ "tier": "Suet", "monthly": 5, "once": false, "changed": false }));
+        })?;
         self.event("traffic", 1500, Some("teapot"), |e| {
             e.subject = Some("news.ycombinator.com".into());
             e.count = 412;
