@@ -3,6 +3,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::db;
+use crate::registries::Package;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -82,6 +83,9 @@ pub struct Settings {
     pub install_updates: bool,
     /// Asset name patterns left out of download counts. `*` matches anything.
     pub ignore_assets: Vec<String>,
+    /// Packages whose registry downloads are counted, as `npm:name`, `crates:name`
+    /// or `pypi:name`. Empty unless asked for.
+    pub packages: Vec<String>,
 }
 
 impl Default for Settings {
@@ -112,6 +116,7 @@ impl Default for Settings {
             ]
             .map(String::from)
             .to_vec(),
+            packages: Vec::new(),
         }
     }
 }
@@ -141,6 +146,15 @@ impl Settings {
             }
         }
         self.ignore_assets = kept;
+        let mut listed: Vec<String> = Vec::new();
+        for spec in self.packages.iter().map(|p| p.trim()) {
+            // A package the app can read is kept in one spelling, and anything else as typed.
+            let spec = Package::parse(spec).map_or_else(|| spec.to_string(), |p| p.spec());
+            if !spec.is_empty() && !listed.contains(&spec) {
+                listed.push(spec);
+            }
+        }
+        self.packages = listed;
         self
     }
 }

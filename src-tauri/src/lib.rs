@@ -8,6 +8,7 @@ mod demo;
 mod github;
 mod hackernews;
 mod highlights;
+mod registries;
 mod settings;
 mod signin;
 mod sync;

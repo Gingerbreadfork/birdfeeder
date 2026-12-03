@@ -657,6 +657,36 @@ impl Sample<'_> {
     }
 }
 
+/// Two of the sample repositories are also published as packages.
+fn packages(conn: &Connection, now: DateTime<Utc>) -> Result<()> {
+    let listed = [
+        ("npm", "seedcake", None, 1_900),
+        ("crates", "lantern", Some(48_210), 140),
+    ];
+    for (registry, name, total, usual) in listed {
+        conn.execute(
+            "INSERT INTO packages (registry, name, total, checked_at) VALUES (?1, ?2, ?3, ?4)",
+            params![registry, name, total, stamp(now)],
+        )?;
+        for ago in 1..=120i64 {
+            let day = now - Duration::days(ago);
+            // Fewer people install anything at the weekend.
+            let weekend = matches!(day.format("%a").to_string().as_str(), "Sat" | "Sun");
+            let wobble = (hash(&format!("{name}{ago}")) % 40) as i64 - 20;
+            let downloads = usual * (100 + wobble) / if weekend { 240 } else { 100 };
+            conn.execute(
+                "INSERT INTO package_daily (registry, name, date, downloads) VALUES (?1, ?2, ?3, ?4)",
+                params![registry, name, day.format("%Y-%m-%d").to_string(), downloads],
+            )?;
+        }
+    }
+    let settings = Settings {
+        packages: vec!["npm:seedcake".into(), "crates:lantern".into()],
+        ..Settings::default()
+    };
+    settings.save(conn)
+}
+
 fn capitalised(word: &str) -> String {
     let mut letters = word.chars();
     match letters.next() {
@@ -705,6 +735,7 @@ pub fn fill(conn: &Connection) -> Result<()> {
     )?;
     db::meta_set(conn, "tracking_since", &stamp(now - Duration::days(60)))?;
     db::meta_set(conn, "last_sync_at", &stamp(now))?;
+    packages(conn, now)?;
 
     // Everything already on the life list counts as noticed.
     let ctx = apply::Ctx {

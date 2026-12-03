@@ -46,6 +46,7 @@
   let settings = $state<Settings | null>(null);
   let auth = $state<AuthInfo | null>(null);
   let patterns = $state("");
+  let packages = $state("");
   let error = $state<string | null>(null);
   let version = $state("");
   let saved = $state(false);
@@ -56,6 +57,7 @@
   void api.settings().then((loaded) => {
     settings = loaded;
     patterns = loaded.ignore_assets.join("\n");
+    packages = loaded.packages.join("\n");
   });
   const loadAuth = () => api.authInfo().then((info) => (auth = info));
 
@@ -85,6 +87,15 @@
     if (!settings) return;
     settings.ignore_assets = patterns.split("\n").map((p) => p.trim()).filter(Boolean);
     await save();
+    await watcher.refresh();
+  }
+
+  async function savePackages() {
+    if (!settings) return;
+    settings.packages = packages.split("\n").map((p) => p.trim()).filter(Boolean);
+    await save();
+    // The saved list comes back in one spelling.
+    packages = (await api.settings()).packages.join("\n");
     await watcher.refresh();
   }
 
@@ -216,7 +227,7 @@
         Hacker News
         <small>
           Looks for stories that link to your repositories. This sends your username to Hacker
-          News' search, the only time Birdfeeder talks to anything but GitHub.
+          News' search.
         </small>
       </span>
     </label>
@@ -282,6 +293,24 @@
         spellcheck="false"
         bind:value={patterns}
         onchange={savePatterns}
+      ></textarea>
+    </label>
+    <label class="stack">
+      <span>
+        Count these packages too
+        <small>
+          One per line, as <span class="mono">npm:name</span>, <span class="mono">crates:name</span>
+          or <span class="mono">pypi:name</span>. A few times a day Birdfeeder asks npm, crates.io
+          or pypistats.org how often each was downloaded, and sends them nothing but the name.
+        </small>
+      </span>
+      <textarea
+        class="field mono"
+        rows="3"
+        spellcheck="false"
+        placeholder="npm:your-package"
+        bind:value={packages}
+        onchange={savePackages}
       ></textarea>
     </label>
   </section>

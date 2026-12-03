@@ -112,6 +112,22 @@ CREATE TABLE IF NOT EXISTS traffic_daily (
   PRIMARY KEY (repo_id, date)
 );
 
+CREATE TABLE IF NOT EXISTS packages (
+  registry TEXT NOT NULL,
+  name TEXT NOT NULL,
+  total INTEGER,
+  checked_at TEXT,
+  PRIMARY KEY (registry, name)
+);
+
+CREATE TABLE IF NOT EXISTS package_daily (
+  registry TEXT NOT NULL,
+  name TEXT NOT NULL,
+  date TEXT NOT NULL,
+  downloads INTEGER NOT NULL,
+  PRIMARY KEY (registry, name, date)
+);
+
 CREATE TABLE IF NOT EXISTS people (
   login TEXT PRIMARY KEY,
   name TEXT,
@@ -203,6 +219,8 @@ pub fn forget_account(conn: &mut Connection) -> Result<()> {
         "stargazers",
         "traffic_daily",
         "referrers",
+        "packages",
+        "package_daily",
         "people",
         "contributions",
         "sightings",

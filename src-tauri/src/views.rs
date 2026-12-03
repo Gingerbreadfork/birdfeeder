@@ -4,13 +4,14 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use chrono::{Duration, Local, SecondsFormat, Utc};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::apply::glob_match;
 use crate::db;
 use crate::github::{Asset, Referrer, User};
 use crate::highlights::{self, Familiar, Goal, Records, Sighting, Streak, Visitor};
+use crate::registries::Package;
 
 #[derive(Debug, Serialize)]
 pub struct Point {
@@ -415,6 +416,67 @@ pub struct RepoDownloads {
     pub releases: Vec<ReleaseRow>,
 }
 
+/// A package on a registry, with the downloads its registry reports.
+#[derive(Debug, Serialize)]
+pub struct PackageRow {
+    pub registry: String,
+    pub name: String,
+    pub url: String,
+    pub total: i64,
+    /// The first day `total` counts from. `None` when it goes back to the first release.
+    pub since: Option<String>,
+    /// Downloads on each of the last 30 UTC days that the registry has reported.
+    pub days: Vec<Point>,
+    /// Whether the registry has been read yet.
+    pub checked: bool,
+}
+
+fn packages(conn: &Connection, listed: &[String]) -> Result<Vec<PackageRow>> {
+    let mut rows = Vec::new();
+    for package in listed.iter().filter_map(|spec| Package::parse(spec)) {
+        let key = params![package.registry.id(), package.name];
+        let stored: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT total FROM packages WHERE registry = ?1 AND name = ?2",
+                key,
+                |r| r.get(0),
+            )
+            .optional()?;
+        let (counted, first): (i64, Option<String>) = conn.query_row(
+            "SELECT COALESCE(SUM(downloads), 0), MIN(date) FROM package_daily
+             WHERE registry = ?1 AND name = ?2",
+            key,
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let mut stmt = conn.prepare(
+            "SELECT date, downloads FROM package_daily
+             WHERE registry = ?1 AND name = ?2 AND date >= ?3 ORDER BY date",
+        )?;
+        let days = stmt
+            .query_map(
+                params![package.registry.id(), package.name, utc_day_ago(29)],
+                |r| {
+                    Ok(Point {
+                        date: r.get(0)?,
+                        value: r.get(1)?,
+                    })
+                },
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        let all_time = stored.flatten();
+        rows.push(PackageRow {
+            registry: package.registry.id().to_string(),
+            url: package.url(),
+            name: package.name,
+            total: all_time.unwrap_or(counted),
+            since: first.filter(|_| all_time.is_none()),
+            days,
+            checked: stored.is_some(),
+        });
+    }
+    Ok(rows)
+}
+
 #[derive(Debug, Serialize)]
 pub struct Downloads {
     pub total: i64,
@@ -423,9 +485,11 @@ pub struct Downloads {
     pub gained: Vec<Point>,
     pub repos: Vec<RepoDownloads>,
     pub ignore_assets: Vec<String>,
+    /// The packages listed in the settings, in that order.
+    pub packages: Vec<PackageRow>,
 }
 
-pub fn downloads(conn: &Connection, ignore: &[String]) -> Result<Downloads> {
+pub fn downloads(conn: &Connection, ignore: &[String], wanted: &[String]) -> Result<Downloads> {
     let mut stmt = conn.prepare(
         "SELECT id, name, url, downloads FROM repos
          WHERE gone = 0 AND id IN (SELECT repo_id FROM releases)
@@ -464,6 +528,7 @@ pub fn downloads(conn: &Connection, ignore: &[String]) -> Result<Downloads> {
         gained,
         repos,
         ignore_assets: ignore.to_vec(),
+        packages: packages(conn, wanted)?,
     })
 }
 

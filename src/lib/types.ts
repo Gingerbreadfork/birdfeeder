@@ -278,12 +278,25 @@ export interface RepoDownloads {
   releases: ReleaseRow[];
 }
 
+/** A package on a registry, with the downloads its registry reports. */
+export interface PackageRow {
+  registry: "npm" | "crates" | "pypi";
+  name: string;
+  url: string;
+  total: number;
+  /** The first day the total counts from, or null when it goes back to the first release. */
+  since: string | null;
+  days: Point[];
+  checked: boolean;
+}
+
 export interface Downloads {
   total: number;
   tracking_since: string | null;
   gained: Point[];
   repos: RepoDownloads[];
   ignore_assets: string[];
+  packages: PackageRow[];
 }
 
 export interface NotifyKinds {
@@ -320,6 +333,8 @@ export interface Settings {
   check_updates: boolean;
   install_updates: boolean;
   ignore_assets: string[];
+  /** Packages whose registry downloads are counted, as npm:name, crates:name or pypi:name. */
+  packages: string[];
 }
 
 export interface AuthInfo {

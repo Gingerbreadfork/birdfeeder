@@ -16,6 +16,7 @@ use crate::github::{
     Activity, Actor, Asset, Release, Repo, Sponsors, StarEdge, Thread, ThreadTarget, Ticket,
     Tickets, Traffic,
 };
+use crate::registries::{Counts, Package};
 
 pub const STAR_MILESTONES: &[i64] = &[
     1, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000,
@@ -957,6 +958,25 @@ pub fn followers(
     }
     db::meta_set(conn, "followers_count", &total.to_string())?;
     db::meta_set(conn, "followers_checked_at", ctx.now)?;
+    Ok(())
+}
+
+/// Stores what a registry said about a package's downloads.
+pub fn package(conn: &Connection, ctx: &Ctx, package: &Package, counts: &Counts) -> Result<()> {
+    let registry = package.registry.id();
+    for (date, downloads) in &counts.days {
+        conn.execute(
+            "INSERT INTO package_daily (registry, name, date, downloads) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (registry, name, date) DO UPDATE SET downloads = excluded.downloads",
+            params![registry, package.name, date, downloads],
+        )?;
+    }
+    conn.execute(
+        "INSERT INTO packages (registry, name, total, checked_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (registry, name) DO UPDATE SET
+           total = excluded.total, checked_at = excluded.checked_at",
+        params![registry, package.name, counts.total, ctx.now],
+    )?;
     Ok(())
 }
 

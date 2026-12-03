@@ -215,8 +215,8 @@ pub fn write_new(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> std::io::Re
 #[tauri::command]
 pub async fn downloads(app: AppHandle) -> CmdResult<views::Downloads> {
     with_db(&app, |conn| {
-        let ignore = Settings::load(conn).ignore_assets;
-        views::downloads(conn, &ignore)
+        let settings = Settings::load(conn);
+        views::downloads(conn, &settings.ignore_assets, &settings.packages)
     })
     .await
 }
@@ -272,6 +272,7 @@ pub async fn save_settings(app: AppHandle, settings: Settings) -> CmdResult<Sett
             || settings.track_traffic != before.track_traffic
             || settings.watch_inbox != before.watch_inbox
             || settings.watch_hacker_news != before.watch_hacker_news
+            || settings.packages != before.packages
             || settings.poll_minutes != before.poll_minutes;
         Ok((settings, rescan))
     })

@@ -2,6 +2,7 @@
   import Bird from "./Bird.svelte";
   import Columns, { type Column } from "./Columns.svelte";
   import ReleaseList from "./ReleaseList.svelte";
+  import { open } from "./api";
   import { addDays, localDay, num, plural, shortDate } from "./format";
   import { repoName } from "./kinds";
   import { watcher } from "./state.svelte";
@@ -21,15 +22,44 @@
     return out;
   });
   const gainedTotal = $derived(daily.reduce((sum, d) => sum + d.value, 0));
+
+  const registries = { npm: "npm", crates: "crates.io", pypi: "PyPI" };
 </script>
 
-{#if downloads && !downloads.repos.length}
+{#snippet packages()}
+  {#each downloads?.packages ?? [] as pkg (`${pkg.registry}:${pkg.name}`)}
+    <section class="panel">
+      <header>
+        <h2>
+          <button class="link" onclick={() => open(pkg.url)}>{pkg.name}</button>
+          <span class="where">on {registries[pkg.registry]}</span>
+        </h2>
+        {#if pkg.checked}
+          <p class="muted">
+            {plural(pkg.total, "download")}{pkg.since ? ` since ${shortDate(pkg.since)}` : " in all"}
+          </p>
+        {/if}
+      </header>
+      {#if pkg.days.length > 1}
+        <Columns data={pkg.days} unit={["download", "downloads"]} color="var(--k-downloads)" />
+      {:else if pkg.checked}
+        <p class="muted explain">{registries[pkg.registry]} has reported no downloads for the last 30 days.</p>
+      {:else}
+        <p class="muted explain">Its downloads will be read at the next check.</p>
+      {/if}
+    </section>
+  {/each}
+{/snippet}
+
+{#if downloads && !downloads.repos.length && downloads.packages.length}
+  {@render packages()}
+{:else if downloads && !downloads.repos.length}
   <section class="panel none">
     <Bird size={64} />
     <h2>No releases yet</h2>
     <p class="muted">
       None of your repositories has a release with files. Downloads will be counted here as soon
-      as one does.
+      as one does. Packages on npm, crates.io or PyPI can be added in Settings.
     </p>
   </section>
 {:else if downloads}
@@ -68,6 +98,8 @@
       </p>
     {/if}
   </section>
+
+  {@render packages()}
 
   {#each downloads.repos as repo (repo.id)}
     <section class="panel">
@@ -136,6 +168,13 @@
 
   .explain {
     max-width: 68ch;
+  }
+
+  .where {
+    margin-left: 6px;
+    color: var(--ink-3);
+    font-size: var(--fs-sm);
+    font-weight: 500;
   }
 
   .link,

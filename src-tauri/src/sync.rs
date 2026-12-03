@@ -14,6 +14,7 @@ use crate::github::{
     Activity, ApiError, GitHub, RateLimit, Repo, RepoReleases, StarEdge, Thread, ThreadTarget,
     Traffic, User,
 };
+use crate::registries::{self, Package};
 use crate::settings::Settings;
 use crate::{hackernews, highlights};
 
@@ -331,6 +332,9 @@ async fn rest(
         && let Err(e) = sync_stories(db, gh, ctx, notices).await
     {
         warnings.push(format!("Hacker News: {e}"));
+    }
+    if let Err(e) = sync_packages(db, gh, ctx, &settings.packages, warnings).await {
+        warnings.push(format!("Packages: {e}"));
     }
     Ok(())
 }
@@ -670,6 +674,53 @@ async fn sync_stories(
     let conn = db.lock().unwrap();
     highlights::note_stories(&conn, ctx, &stories, notices)?;
     db::meta_set(&conn, "stories_checked_at", ctx.now)?;
+    Ok(())
+}
+
+/// Reads the downloads of each listed package from its registry, a few times a day.
+async fn sync_packages(
+    db: &Mutex<Connection>,
+    gh: &GitHub,
+    ctx: &Ctx<'_>,
+    listed: &[String],
+    warnings: &mut Vec<String>,
+) -> Result<()> {
+    for spec in listed {
+        let Some(package) = Package::parse(spec) else {
+            warnings.push(format!(
+                "Packages: \"{spec}\" is not npm:, crates: or pypi: followed by a name"
+            ));
+            continue;
+        };
+        let (checked_at, newest): (Option<String>, Option<String>) = {
+            let conn = db.lock().unwrap();
+            let key = rusqlite::params![package.registry.id(), package.name];
+            (
+                conn.query_row(
+                    "SELECT checked_at FROM packages WHERE registry = ?1 AND name = ?2",
+                    key,
+                    |r| r.get(0),
+                )
+                .unwrap_or(None),
+                conn.query_row(
+                    "SELECT MAX(date) FROM package_daily WHERE registry = ?1 AND name = ?2",
+                    key,
+                    |r| r.get(0),
+                )?,
+            )
+        };
+        if !older_than(checked_at.as_deref(), Duration::hours(6)) {
+            continue;
+        }
+        // A registry's shorter answer covers a month, so a longer gap needs the long one.
+        let long = newest
+            .and_then(|day| chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok())
+            .is_none_or(|day| (Utc::now().date_naive() - day).num_days() > 25);
+        match registries::downloads(gh.http(), &package, long).await {
+            Ok(counts) => apply::package(&db.lock().unwrap(), ctx, &package, &counts)?,
+            Err(e) => warnings.push(format!("Packages: {spec}: {e}")),
+        }
+    }
     Ok(())
 }
 

@@ -1621,6 +1621,91 @@ fn a_new_sponsor_is_announced_and_one_who_leaves_is_not() {
 }
 
 #[test]
+fn package_downloads_are_kept_by_day() {
+    use crate::registries::{Counts, Package};
+    let conn = db::open_in_memory().unwrap();
+    let ignore = ignore();
+    let ctx = ctx(SEEDED, &ignore);
+    let day = |ago: i64| {
+        (chrono::Utc::now() - chrono::Duration::days(ago))
+            .format("%Y-%m-%d")
+            .to_string()
+    };
+    let wanted: Vec<String> = ["npm:seedcake", "crates:lantern", "seedcake"]
+        .map(String::from)
+        .to_vec();
+
+    let npm = Package::parse("npm:seedcake").unwrap();
+    let first = Counts {
+        total: None,
+        days: vec![(day(40), 100), (day(2), 5), (day(1), 7)],
+    };
+    apply::package(&conn, &ctx, &npm, &first).unwrap();
+    // The registry had not finished counting the newest day.
+    let second = Counts {
+        total: None,
+        days: vec![(day(1), 9), (day(0), 1)],
+    };
+    apply::package(&conn, &ctx, &npm, &second).unwrap();
+
+    let shown = views::downloads(&conn, &ignore, &wanted).unwrap().packages;
+    assert_eq!(shown.len(), 2);
+    assert_eq!((shown[0].total, shown[0].checked), (115, true));
+    assert_eq!(shown[0].since, Some(day(40)));
+    assert_eq!(shown[0].days.len(), 3);
+    assert_eq!(shown[0].url, "https://www.npmjs.com/package/seedcake");
+    assert!(!shown[1].checked);
+
+    // A registry that keeps the count since the first release has it shown instead.
+    let crates = Package::parse("crates:lantern").unwrap();
+    let counted = Counts {
+        total: Some(48_210),
+        days: vec![(day(1), 12)],
+    };
+    apply::package(&conn, &ctx, &crates, &counted).unwrap();
+    let shown = views::downloads(&conn, &ignore, &wanted).unwrap().packages;
+    assert_eq!((shown[1].total, shown[1].since.clone()), (48_210, None));
+
+    let settings = crate::settings::Settings {
+        packages: [" NPM:seedcake ", "npm:seedcake", "", "what is this"]
+            .map(String::from)
+            .to_vec(),
+        ..Default::default()
+    };
+    assert_eq!(
+        settings.normalized().packages,
+        ["npm:seedcake", "what is this"]
+    );
+}
+
+/// Reads three well-known packages from their registries. Run with `--ignored`.
+#[tokio::test]
+#[ignore]
+async fn live_registries() {
+    use crate::registries::{self, Package};
+    let http = crate::github::http_client();
+    for spec in ["npm:left-pad", "crates:anyhow", "pypi:requests"] {
+        let package = Package::parse(spec).unwrap();
+        let counts = registries::downloads(&http, &package, true)
+            .await
+            .expect(spec);
+        let sum: i64 = counts.days.iter().map(|(_, n)| n).sum();
+        println!(
+            "{spec}: total {:?}, {} days from {:?}, {sum} in them",
+            counts.total,
+            counts.days.len(),
+            counts.days.first().map(|(day, _)| day)
+        );
+        assert!(counts.days.len() > 80 && sum > 0);
+    }
+    let missing = Package::parse("npm:no-such-package-birdfeeder-test").unwrap();
+    let error = registries::downloads(&http, &missing, false)
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "no such package");
+}
+
+#[test]
 fn stories_are_reported_when_new_and_when_they_climb() {
     use crate::hackernews::Story;
     use crate::highlights::note_stories;
@@ -1719,7 +1804,7 @@ fn sample_data_fills_every_screen() {
     assert_eq!(db::unread_count(&conn).unwrap(), 6);
 
     let ignore = crate::settings::Settings::default().ignore_assets;
-    let downloads = views::downloads(&conn, &ignore).unwrap();
+    let downloads = views::downloads(&conn, &ignore, &[]).unwrap();
     assert_eq!(downloads.repos.len(), 3);
     assert!(downloads.gained.len() >= 45);
     let detail = views::repo_detail(&conn, "demo:seedcake", &ignore)
@@ -1911,7 +1996,8 @@ async fn live_sync() {
             .expect("sync");
         let conn = db.lock().unwrap();
         let overview = views::overview(&conn, 91).unwrap();
-        let downloads = views::downloads(&conn, &settings.ignore_assets).unwrap();
+        let downloads =
+            views::downloads(&conn, &settings.ignore_assets, &settings.packages).unwrap();
         println!(
             "round {round}: {:.1}s, {} repos, {} stars, {} downloads in {} repos, {} notices, {} unread, warnings {:?}",
             started.elapsed().as_secs_f32(),

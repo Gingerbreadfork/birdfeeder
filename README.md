@@ -57,7 +57,8 @@ star to go is a good reason to keep an eye on things.
 **Counts your downloads.** Every release and every file in it, with a tally of what was
 fetched each day. Signature files, checksums and updater manifests are left out by default,
 since machines fetch those and they flatter the total. The list of what to leave out is
-yours to edit.
+yours to edit. If you also publish to npm, crates.io or PyPI, name the packages in Settings
+and their downloads are charted beside the rest.
 
 <p align="center">
   <picture>
@@ -126,8 +127,8 @@ a phone it goes to the share sheet, with the link beside it.
 
 **Watches Hacker News, if you ask.** Off by default. Switch it on and Birdfeeder finds
 stories that link to your repositories, follows their score, and tells you when one passes
-a hundred points. It is the only time the app talks to anything other than GitHub, and all
-it sends is your username.
+a hundred points. All it sends is your username. Apart from the registries of packages you
+name yourself, it is the only time the app talks to anything other than GitHub.
 
 **Knows when to be quiet.** The first check records recent history without a single
 notification, and so does anything older that turns up afterwards, such as a repository
@@ -246,7 +247,8 @@ right.
 
 Settings holds the rest: how often to check, whether to include forks, archived
 repositories and organisation repositories, which events notify, which release files to
-leave out of the download count, and whether updates install by themselves.
+leave out of the download count, which packages to count, and whether updates install by
+themselves.
 
 ## Under the hood
 
@@ -260,7 +262,8 @@ check where nothing happened costs five requests against GitHub's allowance of f
 thousand an hour, and one more for every ten repositories that publish releases. Traffic
 costs three requests per repository and is read at most every three hours, and a visitor's
 profile is read once, the first time they turn up. An account that can be sponsored costs
-one more request each check. One that cannot is asked about once a day.
+one more request each check. One that cannot is asked about once a day. A package's
+downloads are read from its registry every six hours.
 
 GitHub does not say who took a star back, so the app keeps each repository's list of
 stargazers and looks for the name that has gone from it. A short list arrives with every
