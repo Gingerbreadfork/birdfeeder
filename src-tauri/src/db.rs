@@ -94,6 +94,13 @@ CREATE TABLE IF NOT EXISTS followers (
   avatar_url TEXT
 );
 
+CREATE TABLE IF NOT EXISTS stargazers (
+  repo_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  login TEXT NOT NULL,
+  PRIMARY KEY (repo_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS traffic_daily (
   repo_id TEXT NOT NULL,
   date TEXT NOT NULL,
@@ -132,7 +139,11 @@ CREATE TABLE IF NOT EXISTS referrers (
 ";
 
 /// Changes to the schema since the first version, in order. Only ever add to the end.
-const MIGRATIONS: &[&str] = &["ALTER TABLE repos ADD COLUMN traffic_tried_at TEXT"];
+const MIGRATIONS: &[&str] = &[
+    "ALTER TABLE repos ADD COLUMN traffic_tried_at TEXT",
+    "ALTER TABLE repos ADD COLUMN stargazers_at TEXT;
+     ALTER TABLE repos ADD COLUMN stars_unlisted INTEGER NOT NULL DEFAULT 0",
+];
 
 /// Creates the tables and applies the changes this database has not had yet. The write lock
 /// is held throughout, so a second connection opening the file waits instead of migrating too.
@@ -185,6 +196,7 @@ pub fn forget_account(conn: &mut Connection) -> Result<()> {
         "repo_daily",
         "account_daily",
         "followers",
+        "stargazers",
         "traffic_daily",
         "referrers",
         "people",

@@ -168,7 +168,9 @@ function sentence(e: WatchEvent, login: string | null): Described {
         ? { parts: [actor, " starred ", repo], detail: introduction(e), byActor: true }
         : { parts: [repo, ` gained ${plural(e.count, "more star")}`], byActor: false };
     case "unstar":
-      return { parts: [repo, ` lost ${plural(e.count, "star")}`], byActor: false };
+      return e.actor
+        ? { parts: [actor, " unstarred ", repo], byActor: false }
+        : { parts: [repo, ` lost ${plural(e.count, "star")}`], byActor: false };
     case "issue":
       return { parts: [actor, " opened an issue in ", repo], detail: titled(), byActor: true };
     case "pr":

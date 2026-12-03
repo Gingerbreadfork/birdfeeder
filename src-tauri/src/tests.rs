@@ -195,6 +195,173 @@ fn lost_and_unnamed_stars_are_counted() {
     assert_eq!(notices[0].title, "tool gained 4 more stars");
 }
 
+fn stargazers_due(conn: &Connection) -> bool {
+    conn.query_row(
+        "SELECT stargazers_at IS NULL FROM repos WHERE id = 'R_1'",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_lost_star_is_named_when_the_whole_list_is_in_hand() {
+    let conn = db::open_in_memory().unwrap();
+    let both = activity(
+        vec![star("ann", BEFORE), star("bob", BEFORE)],
+        vec![],
+        vec![],
+    );
+    sync(&conn, SEEDED, &repo(2), Some(&both), None);
+    assert!(events(&conn, "unstar").is_empty());
+
+    let one = activity(vec![star("ann", BEFORE)], vec![], vec![]);
+    let notices = sync(&conn, LATER, &repo(1), Some(&one), None);
+    assert!(notices.is_empty());
+    let lost = events(&conn, "unstar");
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0].actor.as_deref(), Some("bob"));
+    assert_eq!(lost[0].url.as_deref(), Some("https://github.com/bob"));
+    assert_eq!(lost[0].count, 1);
+    assert!(lost[0].read);
+
+    // Nobody is named twice, and a star that comes back is a star like any other.
+    sync(&conn, "2026-01-12T00:00:00Z", &repo(1), Some(&one), None);
+    assert_eq!(events(&conn, "unstar").len(), 1);
+    let back = activity(
+        vec![star("bob", "2026-01-12T09:00:00Z"), star("ann", BEFORE)],
+        vec![],
+        vec![],
+    );
+    let notices = sync(&conn, "2026-01-13T00:00:00Z", &repo(2), Some(&back), None);
+    assert_eq!(notices[0].title, "bob starred tool");
+    assert_eq!(events(&conn, "unstar").len(), 1);
+}
+
+#[test]
+fn a_lost_star_on_a_longer_list_is_named_once_the_list_is_read() {
+    let conn = db::open_in_memory().unwrap();
+    let ignore = ignore();
+    let everyone = [
+        star("ann", BEFORE),
+        star("bob", BEFORE),
+        star("cat", BEFORE),
+    ];
+    let edges = |stars: &[Value]| -> Vec<crate::github::StarEdge> {
+        stars
+            .iter()
+            .map(|s| serde_json::from_value(s.clone()).unwrap())
+            .collect()
+    };
+    // Only the newest star fits the page that comes with each check.
+    let mut page = activity(vec![star("cat", BEFORE)], vec![], vec![]);
+    page.stargazers.page_info.has_next_page = true;
+
+    sync(&conn, SEEDED, &repo(3), Some(&page), None);
+    assert!(stargazers_due(&conn));
+    let first = ctx(SEEDED, &ignore);
+    apply::stargazers(&conn, &first, "R_1", "me/tool", 3, &edges(&everyone)).unwrap();
+    assert!(!stargazers_due(&conn));
+    assert!(events(&conn, "unstar").is_empty());
+
+    // The count drops, and the page cannot say whose star it was.
+    sync(&conn, LATER, &repo(2), Some(&page), None);
+    assert!(stargazers_due(&conn));
+    let lost = events(&conn, "unstar");
+    assert_eq!((lost.len(), lost[0].count), (1, 1));
+    assert_eq!(lost[0].actor, None);
+
+    // The whole list shows who is missing, and the name takes the place of the number.
+    let later = ctx("2026-01-11T00:05:00Z", &ignore);
+    apply::stargazers(&conn, &later, "R_1", "me/tool", 2, &edges(&everyone[1..])).unwrap();
+    assert!(!stargazers_due(&conn));
+    let lost = events(&conn, "unstar");
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0].actor.as_deref(), Some("ann"));
+    assert_eq!(lost[0].occurred_at, LATER);
+}
+
+#[test]
+fn a_star_that_github_counts_and_does_not_list_is_allowed_for() {
+    let conn = db::open_in_memory().unwrap();
+    let listing = |logins: &[&str]| {
+        let stars = logins.iter().map(|login| star(login, BEFORE)).collect();
+        activity(stars, vec![], vec![])
+    };
+    let named = |conn: &Connection| -> Vec<String> {
+        let lost = events(conn, "unstar");
+        lost.into_iter().filter_map(|e| e.actor).collect()
+    };
+
+    // Three stars, one of them from an account the list leaves out.
+    sync(
+        &conn,
+        SEEDED,
+        &repo(3),
+        Some(&listing(&["ann", "bob"])),
+        None,
+    );
+    sync(&conn, LATER, &repo(2), Some(&listing(&["ann"])), None);
+    assert_eq!(named(&conn), ["bob"]);
+    assert_eq!(events(&conn, "unstar").len(), 1);
+
+    // The unlisted star goes. It is counted, and nobody is named for it.
+    sync(
+        &conn,
+        "2026-01-12T00:00:00Z",
+        &repo(1),
+        Some(&listing(&["ann"])),
+        None,
+    );
+    assert_eq!(named(&conn), ["bob"]);
+    assert_eq!(events(&conn, "unstar").len(), 2);
+
+    // The list comes back empty with the count unchanged, so ann was hidden and did not leave.
+    let mut touched = repo(1);
+    touched.updated_at = Some("2026-01-13T00:00:00Z".into());
+    sync(
+        &conn,
+        "2026-01-13T00:00:00Z",
+        &touched,
+        Some(&listing(&[])),
+        None,
+    );
+    assert_eq!(named(&conn), ["bob"]);
+    assert_eq!(events(&conn, "unstar").len(), 2);
+}
+
+#[test]
+fn a_stargazer_who_changes_their_name_has_not_left() {
+    let conn = db::open_in_memory().unwrap();
+    let by = |login: &str| json!({ "starredAt": BEFORE, "node": { "id": "U_1", "login": login, "avatarUrl": null } });
+    sync(
+        &conn,
+        SEEDED,
+        &repo(1),
+        Some(&activity(vec![by("ann")], vec![], vec![])),
+        None,
+    );
+    let mut renamed = repo(1);
+    renamed.updated_at = Some(LATER.into());
+    sync(
+        &conn,
+        LATER,
+        &renamed,
+        Some(&activity(vec![by("anna")], vec![], vec![])),
+        None,
+    );
+    assert!(events(&conn, "unstar").is_empty());
+
+    sync(
+        &conn,
+        "2026-01-12T00:00:00Z",
+        &repo(0),
+        Some(&activity(vec![], vec![], vec![])),
+        None,
+    );
+    assert_eq!(events(&conn, "unstar")[0].actor.as_deref(), Some("anna"));
+}
+
 #[test]
 fn own_and_bot_activity_stays_quiet() {
     let conn = db::open_in_memory().unwrap();
@@ -709,6 +876,26 @@ fn a_repo_that_comes_back_starts_over_quietly() {
     let fresh = activity(vec![star("bob", "2026-01-11T09:00:00Z")], vec![], vec![]);
     let next = sync(&conn, "2026-01-12T00:00:00Z", &repo(13), Some(&fresh), None);
     assert_eq!(next[0].title, "bob starred tool");
+}
+
+#[test]
+fn whoever_left_while_a_repo_was_away_is_not_named() {
+    let conn = db::open_in_memory().unwrap();
+    let both = activity(
+        vec![star("ann", BEFORE), star("bob", BEFORE)],
+        vec![],
+        vec![],
+    );
+    sync(&conn, SEEDED, &repo(2), Some(&both), None);
+
+    apply::begin(&conn).unwrap();
+    let one = activity(vec![star("ann", BEFORE)], vec![], vec![]);
+    sync(&conn, LATER, &repo(1), Some(&one), None);
+    assert!(events(&conn, "unstar").is_empty());
+
+    let none = activity(vec![], vec![], vec![]);
+    sync(&conn, "2026-01-12T00:00:00Z", &repo(0), Some(&none), None);
+    assert_eq!(events(&conn, "unstar")[0].actor.as_deref(), Some("ann"));
 }
 
 #[test]
@@ -1389,7 +1576,10 @@ fn two_connections_migrate_a_database_only_once() {
         let path = dir.join(format!("{round}.db"));
         let conn = db::open(&path).unwrap();
         conn.execute_batch(
-            "ALTER TABLE repos DROP COLUMN traffic_tried_at; PRAGMA user_version = 0;",
+            "ALTER TABLE repos DROP COLUMN traffic_tried_at;
+             ALTER TABLE repos DROP COLUMN stargazers_at;
+             ALTER TABLE repos DROP COLUMN stars_unlisted;
+             PRAGMA user_version = 0;",
         )
         .unwrap();
         drop(conn);
@@ -1594,6 +1784,31 @@ async fn live_sync() {
             report.notices.is_empty(),
             "a first or repeated sync should be quiet"
         );
+
+        let (starred, listed): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(stars - stars_unlisted =
+                   (SELECT COUNT(*) FROM stargazers s WHERE s.repo_id = repos.id)), 0)
+                 FROM repos WHERE stars > 0",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        println!("  stargazers accounted for in {listed} of {starred} starred repos");
+        if round == 1 {
+            // Someone the next round will find missing from the most starred repo.
+            conn.execute_batch(
+                "INSERT INTO stargazers (repo_id, user_id, login)
+                   SELECT id, 'U_ghost', 'ghost' FROM repos ORDER BY stars DESC LIMIT 1;
+                 UPDATE repos SET stars = stars + 1
+                  WHERE id = (SELECT repo_id FROM stargazers WHERE user_id = 'U_ghost');",
+            )
+            .unwrap();
+        } else {
+            let lost = events(&conn, "unstar");
+            assert_eq!(lost.len(), 1);
+            assert_eq!(lost[0].actor.as_deref(), Some("ghost"));
+        }
     }
 }
 

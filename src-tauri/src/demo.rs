@@ -524,7 +524,9 @@ impl Sample<'_> {
             e.subject = Some("stars".into());
             e.count = 1000;
         })?;
-        self.event("unstar", 4300, Some("windowbox"), |_| {})?;
+        self.event("unstar", 4300, Some("windowbox"), |e| {
+            e.actor = Some("curlew".into());
+        })?;
         self.event("traffic", 1500, Some("teapot"), |e| {
             e.subject = Some("news.ycombinator.com".into());
             e.count = 412;

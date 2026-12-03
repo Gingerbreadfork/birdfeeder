@@ -9,7 +9,7 @@ query Activity($ids: [ID!]!, $starPage: Int!) {
       releases { totalCount }
       stargazers(first: $starPage, orderBy: { field: STARRED_AT, direction: DESC }) {
         pageInfo { hasNextPage endCursor }
-        edges { starredAt node { login avatarUrl } }
+        edges { starredAt node { id login avatarUrl } }
       }
       issues(first: 10, orderBy: { field: CREATED_AT, direction: DESC }) {
         pageInfo { hasNextPage }

@@ -292,19 +292,41 @@ impl GitHub {
         Ok(data.node.map(|n| n.releases))
     }
 
-    pub async fn stargazer_page(&self, id: &str, cursor: &str) -> ApiResult<Option<Stargazers>> {
-        #[derive(Deserialize)]
-        struct Node {
-            stargazers: Stargazers,
-        }
+    pub async fn stargazer_page(
+        &self,
+        id: &str,
+        cursor: Option<&str>,
+    ) -> ApiResult<Option<StarPage>> {
         #[derive(Deserialize)]
         struct Data {
-            node: Option<Node>,
+            node: Option<StarPage>,
         }
         let data: Data = self
             .graphql(STARGAZERS_QUERY, json!({ "id": id, "cursor": cursor }))
             .await?;
-        Ok(data.node.map(|n| n.stargazers))
+        Ok(data.node)
+    }
+
+    /// Everyone listed as starring a repo, with the star count that came with the last page.
+    /// `None` when the list runs past `max_pages` or the repo is gone.
+    pub async fn stargazers(
+        &self,
+        id: &str,
+        max_pages: usize,
+    ) -> ApiResult<Option<(i64, Vec<StarEdge>)>> {
+        let mut all = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..max_pages {
+            let Some(page) = self.stargazer_page(id, cursor.as_deref()).await? else {
+                break;
+            };
+            all.extend(page.stargazers.edges);
+            if !page.stargazers.page_info.has_next_page {
+                return Ok(Some((page.stargazer_count, all)));
+            }
+            cursor = page.stargazers.page_info.end_cursor;
+        }
+        Ok(None)
     }
 
     /// The follower list, and whether it is complete or was cut off at `max_pages`.
@@ -504,6 +526,9 @@ pub struct Count {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Actor {
+    /// GitHub's id for the account, which survives a change of login. Only stargazers carry it.
+    #[serde(default)]
+    pub id: Option<String>,
     pub login: String,
     pub avatar_url: Option<String>,
     #[serde(rename = "__typename")]
@@ -543,6 +568,14 @@ pub struct Nodes<T> {
 pub struct Stargazers {
     pub page_info: PageInfo,
     pub edges: Vec<StarEdge>,
+}
+
+/// One page of a repo's stargazers, and its star count at that moment.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarPage {
+    pub stargazer_count: i64,
+    pub stargazers: Stargazers,
 }
 
 #[derive(Debug, Clone, Deserialize)]

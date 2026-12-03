@@ -11,7 +11,8 @@ use rusqlite::Connection;
 use crate::apply::{self, Ctx, Fetched, InboxItem, Notice, ReleaseSet};
 use crate::db;
 use crate::github::{
-    Activity, ApiError, GitHub, RateLimit, Repo, RepoReleases, Thread, ThreadTarget, Traffic, User,
+    Activity, ApiError, GitHub, RateLimit, Repo, RepoReleases, StarEdge, Thread, ThreadTarget,
+    Traffic, User,
 };
 use crate::settings::Settings;
 use crate::{hackernews, highlights};
@@ -22,6 +23,8 @@ const RELEASE_CHUNK: usize = 10;
 const STAR_PAGE_FIRST: u32 = 100;
 const STAR_PAGE: u32 = 30;
 const STAR_BACKFILL_PAGES: usize = 30;
+/// Enough pages of a hundred to list a repo whose lost stars are still named.
+const STARGAZER_PAGES: usize = apply::NAMED_UNSTARS_UP_TO as usize / 100;
 const RELEASE_PAGES: usize = 40;
 const FOLLOWER_PAGES: usize = 50;
 const INBOX_LOOKUPS: usize = 20;
@@ -309,6 +312,9 @@ async fn rest(
     {
         soften(e, "Traffic", warnings)?;
     }
+    if let Err(e) = sync_stargazers(db, gh, ctx, progress).await {
+        soften(e, "Stargazers", warnings)?;
+    }
     if let Err(e) = backfill_stars(db, gh, progress).await {
         soften(e, "Star history", warnings)?;
     }
@@ -342,6 +348,17 @@ async fn fetch_releases(gh: &GitHub, ids: Vec<String>) -> Result<Vec<RepoRelease
 
 async fn fetch_traffic<'a>(gh: &GitHub, repo: &'a Repo) -> (&'a Repo, Result<Traffic, ApiError>) {
     (repo, gh.traffic(&repo.full_name).await)
+}
+
+async fn fetch_stargazers(
+    gh: &GitHub,
+    repo: (String, String),
+) -> (
+    (String, String),
+    Result<Option<(i64, Vec<StarEdge>)>, ApiError>,
+) {
+    let list = gh.stargazers(&repo.0, STARGAZER_PAGES).await;
+    (repo, list)
 }
 
 /// Looks up the comment or item a notification points at, when `lookup` allows it.
@@ -493,6 +510,49 @@ async fn sync_traffic(
     Ok(())
 }
 
+/// Reads the whole stargazer list of each repo whose stored one is out of date,
+/// which is how a lost star gets a name.
+async fn sync_stargazers(
+    db: &Mutex<Connection>,
+    gh: &GitHub,
+    ctx: &Ctx<'_>,
+    progress: &(dyn Fn(&str) + Sync),
+) -> Result<()> {
+    let due: Vec<(String, String)> = {
+        let conn = db.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, name FROM repos
+             WHERE stargazers_at IS NULL AND gone = 0 AND stars BETWEEN 1 AND ?1",
+        )?;
+        stmt.query_map([apply::NAMED_UNSTARS_UP_TO], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if due.is_empty() {
+        return Ok(());
+    }
+    progress("Checking stargazers");
+    let jobs: Vec<_> = due.into_iter().map(|r| fetch_stargazers(gh, r)).collect();
+    let results: Vec<_> = stream::iter(jobs).buffer_unordered(4).collect().await;
+
+    let mut failed = 0;
+    let mut conn = db.lock().unwrap();
+    let tx = conn.transaction()?;
+    for ((id, name), result) in results {
+        match result {
+            Ok(Some((stars, list))) => apply::stargazers(&tx, ctx, &id, &name, stars, &list)?,
+            // A list that was cut short cannot prove anyone left.
+            Ok(None) => {}
+            Err(e) if is_fatal(&e) => return Err(e.into()),
+            Err(_) => failed += 1,
+        }
+    }
+    tx.commit()?;
+    if failed > 0 {
+        anyhow::bail!("could not read the stargazers of {failed} repositories");
+    }
+    Ok(())
+}
+
 /// Stores the account's own contributions for each day of the last year.
 async fn sync_contributions(db: &Mutex<Connection>, gh: &GitHub) -> Result<()> {
     let days = gh.contributions().await?;
@@ -599,7 +659,8 @@ async fn backfill_stars(
     progress("Reading star history");
     for (id, name, mut cursor) in pending {
         for _ in 0..STAR_BACKFILL_PAGES {
-            let page = gh.stargazer_page(&id, &cursor).await?;
+            let page = gh.stargazer_page(&id, Some(&cursor)).await?;
+            let page = page.map(|p| p.stargazers);
             let conn = db.lock().unwrap();
             let next = match &page {
                 Some(page) => {

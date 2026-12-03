@@ -32,8 +32,8 @@ to the history GitHub lets go of.
 ## What it does
 
 **Notices the quiet things.** Stars, forks and followers arrive with a name and a face.
-Lost stars and unfollows are written down too, without a notification, because nobody
-needs that before coffee.
+Lost stars and unfollows are written down too, with the name of whoever left and without
+a notification, because nobody needs that before coffee.
 
 **Tells you who they are.** Anyone with a following of their own arrives with it: how many
 people follow them, and where they work. Someone followed by a thousand people or more is a
@@ -246,6 +246,12 @@ check where nothing happened costs five requests against GitHub's allowance of f
 thousand an hour, and one more for every ten repositories that publish releases. Traffic
 costs three requests per repository and is read at most every three hours, and a visitor's
 profile is read once, the first time they turn up.
+
+GitHub does not say who took a star back, so the app keeps each repository's list of
+stargazers and looks for the name that has gone from it. A short list arrives with every
+check. A longer one is read again only when a star is lost, at one request for every
+hundred stargazers, and past three thousand stars the loss is counted without a name.
+GitHub counts a few stars from accounts it will not list, and those stay a number too.
 
 Signing in uses GitHub's device flow, which needs no server and no secret in the app: it
 asks GitHub for a code, then asks every few seconds whether the code has been approved.

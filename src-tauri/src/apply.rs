@@ -13,7 +13,7 @@ use serde_json::json;
 
 use crate::db::{self, NewEvent, StoredRepo};
 use crate::github::{
-    Activity, Actor, Asset, Release, Repo, Thread, ThreadTarget, Ticket, Tickets, Traffic,
+    Activity, Actor, Asset, Release, Repo, StarEdge, Thread, ThreadTarget, Ticket, Tickets, Traffic,
 };
 
 pub const STAR_MILESTONES: &[i64] = &[
@@ -23,6 +23,9 @@ pub const DOWNLOAD_MILESTONES: &[i64] = &[
     100, 500, 1_000, 5_000, 10_000, 50_000, 100_000, 500_000, 1_000_000,
 ];
 pub const FOLLOWER_MILESTONES: &[i64] = &[10, 25, 50, 100, 250, 500, 1_000, 5_000, 10_000];
+
+/// A repo with more stars than this has its lost stars counted, not named.
+pub const NAMED_UNSTARS_UP_TO: i64 = 3_000;
 
 /// A burst of views counts as a spike at this many views and this multiple of the usual day.
 const SPIKE_MIN_VIEWS: i64 = 25;
@@ -329,10 +332,10 @@ fn stars(
         }
     }
 
-    let (Some(old), Some(_)) = (stored, seeded) else {
-        return Ok(());
+    let lost = match (stored, seeded) {
+        (Some(old), Some(_)) => gained - (star_count - old.stars),
+        _ => 0,
     };
-    let lost = gained - (star_count - old.stars);
     if lost > 0 {
         db::bump_event(
             conn,
@@ -370,7 +373,121 @@ fn stars(
             actor: None,
         });
     }
+
+    if stored.is_some_and(|s| s.gone) {
+        // Whoever left while the repo was away is not news.
+        conn.execute("DELETE FROM stargazers WHERE repo_id = ?1", [id])?;
+        conn.execute("UPDATE repos SET stargazers_at = NULL WHERE id = ?1", [id])?;
+    }
+    let listed = &act.stargazers;
+    if !listed.page_info.has_next_page {
+        stargazers(conn, ctx, id, &repo.full_name, star_count, &listed.edges)?;
+    } else {
+        for edge in &listed.edges {
+            remember_stargazer(conn, id, &edge.node)?;
+        }
+        if lost > 0 {
+            // The page cannot show who is missing, so the whole list is read after this.
+            conn.execute("UPDATE repos SET stargazers_at = NULL WHERE id = ?1", [id])?;
+        }
+    }
     Ok(())
+}
+
+fn remember_stargazer(conn: &Connection, repo_id: &str, who: &Actor) -> Result<()> {
+    conn.execute(
+        "INSERT INTO stargazers (repo_id, user_id, login) VALUES (?1, ?2, ?3)
+         ON CONFLICT (repo_id, user_id) DO UPDATE SET login = excluded.login",
+        params![repo_id, who.id.as_deref().unwrap_or(&who.login), who.login],
+    )?;
+    Ok(())
+}
+
+/// Replaces a repo's stored stargazers with its full list, and names whoever is no longer on it.
+/// `stars` is the star count that came with the list.
+pub fn stargazers(
+    conn: &Connection,
+    ctx: &Ctx,
+    repo_id: &str,
+    repo_name: &str,
+    stars: i64,
+    list: &[StarEdge],
+) -> Result<()> {
+    let unlisted = stars - list.len() as i64;
+    let before: Option<i64> = conn
+        .query_row(
+            "SELECT stars_unlisted FROM repos WHERE id = ?1",
+            [repo_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    conn.execute(
+        "UPDATE repos SET stargazers_at = ?1, stars_unlisted = ?2 WHERE id = ?3",
+        params![ctx.now, unlisted, repo_id],
+    )?;
+
+    let mut stmt = conn.prepare("SELECT user_id, login FROM stargazers WHERE repo_id = ?1")?;
+    let stored: Vec<(String, String)> = stmt
+        .query_map([repo_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let current: HashSet<&str> = list
+        .iter()
+        .map(|e| e.node.id.as_deref().unwrap_or(&e.node.login))
+        .collect();
+
+    // GitHub counts stars from accounts it does not list. A name gone from the list means
+    // a star taken back only while as many stars are unlisted as the last time.
+    let believed = before == Some(unlisted);
+    for (_, login) in stored
+        .iter()
+        .filter(|(id, _)| believed && !current.contains(id.as_str()))
+    {
+        let noticed_at = take_unnamed_loss(conn, repo_id)?;
+        db::insert_event(
+            conn,
+            &NewEvent {
+                key: format!("unstar:{repo_id}:{login}:{}", ctx.now),
+                kind: "unstar",
+                repo_id: Some(repo_id.to_string()),
+                repo: Some(repo_name.to_string()),
+                actor: Some(login.clone()),
+                url: Some(format!("https://github.com/{login}")),
+                occurred_at: noticed_at.unwrap_or_else(|| ctx.now.to_string()),
+                read: true,
+                count: 1,
+                ..Default::default()
+            },
+        )?;
+    }
+
+    conn.execute("DELETE FROM stargazers WHERE repo_id = ?1", [repo_id])?;
+    for edge in list {
+        remember_stargazer(conn, repo_id, &edge.node)?;
+    }
+    Ok(())
+}
+
+/// Takes one star off the repo's newest count of unnamed losses, so that a loss given a
+/// name is not counted twice. Returns when that loss was noticed.
+fn take_unnamed_loss(conn: &Connection, repo_id: &str) -> Result<Option<String>> {
+    let newest: Option<(i64, i64, String)> = conn
+        .query_row(
+            "SELECT id, count, occurred_at FROM events
+             WHERE kind = 'unstar' AND repo_id = ?1 AND actor IS NULL
+             ORDER BY occurred_at DESC, id DESC LIMIT 1",
+            [repo_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((event, count, noticed_at)) = newest else {
+        return Ok(None);
+    };
+    if count > 1 {
+        conn.execute("UPDATE events SET count = count - 1 WHERE id = ?1", [event])?;
+    } else {
+        conn.execute("DELETE FROM events WHERE id = ?1", [event])?;
+    }
+    Ok(Some(noticed_at))
 }
 
 pub fn star_event(repo: &Repo, who: &Actor, starred_at: &str, read: bool) -> NewEvent {
