@@ -1487,6 +1487,44 @@ fn a_visitor_is_introduced_by_more_than_their_following() {
 }
 
 #[test]
+fn the_list_can_be_searched_and_narrowed_to_one_person() {
+    let conn = db::open_in_memory().unwrap();
+    sign_in(&conn, 0);
+    conn.execute(
+        "INSERT INTO people (login, name, followers, fetched_at) VALUES ('wren', 'Jenny W', 3, '')",
+        [],
+    )
+    .unwrap();
+    star_on(&conn, "R_1", "me/tool", "wren", BEFORE);
+    star_on(&conn, "R_2", "me/50%_off", "robin", BEFORE);
+    star_on(&conn, "R_2", "me/50%_off", "Wren", AFTER);
+
+    let find = |q: EventQuery| -> Vec<String> {
+        let found = db::events(&conn, &q).unwrap();
+        found.into_iter().filter_map(|e| e.actor).collect()
+    };
+    let search = |text: &str| {
+        find(EventQuery {
+            search: Some(text.into()),
+            ..Default::default()
+        })
+    };
+    assert_eq!(search("ROB"), ["robin"]);
+    assert_eq!(search("jenny"), ["wren"]);
+    assert_eq!(search("tool"), ["wren"]);
+    // A percent sign or an underscore is looked for as itself.
+    assert_eq!(search("50%_").len(), 2);
+    assert!(search("5_%").is_empty());
+    assert_eq!(search("  ").len(), 3);
+
+    let hers = find(EventQuery {
+        actor: Some("wren".into()),
+        ..Default::default()
+    });
+    assert_eq!(hers, ["Wren", "wren"]);
+}
+
+#[test]
 fn familiar_faces_are_the_people_who_come_back() {
     let conn = db::open_in_memory().unwrap();
     sign_in(&conn, 0);

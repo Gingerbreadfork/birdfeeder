@@ -70,6 +70,8 @@ export interface EventQuery {
   repo_id?: string | null;
   /** Only events by this login. */
   actor?: string | null;
+  /** Text to find in a login, a person's name, a repository's name or a title. */
+  search?: string | null;
   unread_only?: boolean;
   day?: string | null;
   /** Only events older than this one, as its time and id. */

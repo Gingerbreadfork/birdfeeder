@@ -44,6 +44,9 @@ who maintains a repository with a thousand stars of its own.
 life list's tab keeps the people who come back most, with what each has starred, forked and
 opened. Choose one and the list narrows to everything they have done.
 
+**Finds it again.** Type a name, a repository or a few words of a title above the list to
+search everything that has ever happened, which answers whether someone starred you after all.
+
 **Shows what is nearly yours.** *Up next* lists the milestones you will reach soonest, how
 far off each one is, and roughly when you will get there at the pace of the last month. One
 star to go is a good reason to keep an eye on things.
@@ -231,7 +234,8 @@ A repository's page has a button that narrows the list to that repository. The l
 has its own tab, along with the most notable people who have come by and the ones who keep
 coming back.
 
-Ctrl+R checks now. Ctrl+1 to Ctrl+5 switch tabs. Esc clears the filters. Ctrl+Q quits.
+Ctrl+R checks now. Ctrl+F searches. Ctrl+1 to Ctrl+5 switch tabs. Esc clears the filters and
+the search. Ctrl+Q quits.
 
 On a phone the activity list has a tab of its own, and Settings is the button at the top
 right.

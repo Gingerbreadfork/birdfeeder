@@ -62,6 +62,19 @@
     {/if}
   </div>
 
+  <div class="search">
+    <input
+      type="search"
+      class="field"
+      placeholder="Search people, repositories and titles"
+      aria-label="Search activity"
+      autocomplete="off"
+      spellcheck="false"
+      value={watcher.search}
+      oninput={(e) => watcher.setSearch(e.currentTarget.value)}
+    />
+  </div>
+
   <div class="filters" role="group" aria-label="Filter activity">
     {#each LANES as lane (lane.id)}
       <button
@@ -184,6 +197,16 @@
 
   .head .btn {
     margin-left: auto;
+  }
+
+  .search {
+    display: flex;
+    padding: 8px 12px 0;
+  }
+
+  .search .field {
+    flex: 1;
+    min-width: 0;
   }
 
   .filters {

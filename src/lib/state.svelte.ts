@@ -82,6 +82,8 @@ class Watcher {
   repoFilter = $state<{ id: string; name: string } | null>(null);
   /** The login whose activity alone is shown. */
   person = $state<string | null>(null);
+  search = $state("");
+  private typing: ReturnType<typeof setTimeout> | undefined;
 
   page = $state<Page>("overview");
   overview = $state.raw<Overview | null>(null);
@@ -140,7 +142,9 @@ class Watcher {
   }
 
   get filtered(): boolean {
-    return Boolean(this.lane || this.unreadOnly || this.day || this.repoFilter || this.person);
+    return Boolean(
+      this.lane || this.unreadOnly || this.day || this.repoFilter || this.person || this.search.trim(),
+    );
   }
 
   /** Unread rows among those the list is showing. */
@@ -154,6 +158,7 @@ class Watcher {
       kinds: LANES.find((l) => l.id === this.lane)?.kinds ?? [],
       repo_id: this.repoFilter?.id ?? null,
       actor: this.person,
+      search: this.search.trim() || null,
       day: this.day,
     };
   }
@@ -329,12 +334,20 @@ class Watcher {
     this.refilter();
   }
 
+  /** Searches as the text is typed, once the typing pauses. */
+  setSearch(text: string) {
+    this.search = text;
+    clearTimeout(this.typing);
+    this.typing = setTimeout(() => this.refilter(), 180);
+  }
+
   /** Shows everything one person has done, and nothing else. */
   showPerson(login: string) {
     this.lane = null;
     this.unreadOnly = false;
     this.day = null;
     this.repoFilter = null;
+    this.search = "";
     this.setPerson(login);
     if (narrow.current) this.go("activity");
   }
@@ -345,6 +358,8 @@ class Watcher {
     this.day = null;
     this.repoFilter = null;
     this.person = null;
+    this.search = "";
+    clearTimeout(this.typing);
     this.refilter();
   }
 

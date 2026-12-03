@@ -97,6 +97,10 @@
     } else if (e.key === "r") {
       e.preventDefault();
       watcher.syncNow();
+    } else if (e.key === "f") {
+      e.preventDefault();
+      if (narrow.current) watcher.go("activity");
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(".feed input[type=search]")?.focus());
     } else if (tab) {
       e.preventDefault();
       watcher.go(tab.id);

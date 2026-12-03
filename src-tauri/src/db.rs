@@ -460,6 +460,8 @@ pub struct EventQuery {
     pub repo_id: Option<String>,
     /// Only events by this login.
     pub actor: Option<String>,
+    /// Text to find in a login, a person's name, a repo's name or a title.
+    pub search: Option<String>,
     pub unread_only: bool,
     /// Local calendar day, YYYY-MM-DD.
     pub day: Option<String>,
@@ -484,6 +486,21 @@ fn filters(q: &EventQuery) -> (String, Vec<rusqlite::types::Value>) {
     if let Some(actor) = &q.actor {
         sql.push_str(" AND e.actor = ? COLLATE NOCASE");
         args.push(actor.clone().into());
+    }
+    if let Some(text) = q.search.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        let escaped = text
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let like = format!("%{escaped}%");
+        sql.push_str(
+            " AND (e.actor LIKE ? ESCAPE '\\'
+               OR e.subject LIKE ? ESCAPE '\\'
+               OR COALESCE((SELECT name FROM repos WHERE id = e.repo_id), e.repo)
+                    LIKE ? ESCAPE '\\'
+               OR e.actor IN (SELECT login FROM people WHERE name LIKE ? ESCAPE '\\'))",
+        );
+        args.extend(std::iter::repeat_n(like, 4).map(Into::into));
     }
     if q.unread_only {
         sql.push_str(" AND e.read = 0");
