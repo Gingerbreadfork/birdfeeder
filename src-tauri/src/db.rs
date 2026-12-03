@@ -69,6 +69,7 @@ CREATE INDEX IF NOT EXISTS events_time ON events (occurred_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS events_kind ON events (kind, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS events_repo ON events (repo_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS events_unread ON events (read) WHERE read = 0;
+CREATE INDEX IF NOT EXISTS events_actor ON events (actor, occurred_at);
 
 CREATE TABLE IF NOT EXISTS repo_daily (
   repo_id TEXT NOT NULL,
@@ -441,6 +442,8 @@ pub struct Event {
     /// The actor's most starred repository of their own, and its stars.
     pub actor_repo: Option<String>,
     pub actor_repo_stars: Option<i64>,
+    /// For a star, how many of the account's repos the actor had starred by then.
+    pub actor_stars: Option<i64>,
     pub subject: Option<String>,
     pub number: Option<i64>,
     pub count: i64,
@@ -455,6 +458,8 @@ pub struct Event {
 pub struct EventQuery {
     pub kinds: Vec<String>,
     pub repo_id: Option<String>,
+    /// Only events by this login.
+    pub actor: Option<String>,
     pub unread_only: bool,
     /// Local calendar day, YYYY-MM-DD.
     pub day: Option<String>,
@@ -476,6 +481,10 @@ fn filters(q: &EventQuery) -> (String, Vec<rusqlite::types::Value>) {
         sql.push_str(" AND e.repo_id = ?");
         args.push(repo_id.clone().into());
     }
+    if let Some(actor) = &q.actor {
+        sql.push_str(" AND e.actor = ? COLLATE NOCASE");
+        args.push(actor.clone().into());
+    }
     if q.unread_only {
         sql.push_str(" AND e.read = 0");
     }
@@ -495,7 +504,12 @@ pub fn events(conn: &Connection, q: &EventQuery) -> Result<Vec<Event>> {
     let sql = format!(
         "SELECT e.id, e.kind, e.repo_id, COALESCE(r.name, e.repo), e.actor, e.actor_avatar,
                 e.subject, e.number, e.count, e.url, e.meta, e.occurred_at, e.read,
-                p.followers, p.company, p.following, p.top_repo, p.top_repo_stars
+                p.followers, p.company, p.following, p.top_repo, p.top_repo_stars,
+                CASE WHEN e.kind = 'star' AND e.actor IS NOT NULL THEN
+                  (SELECT COUNT(DISTINCT s.repo_id) FROM events s
+                    WHERE s.kind = 'star' AND s.actor = e.actor
+                      AND s.occurred_at <= e.occurred_at)
+                END
          FROM events e
          LEFT JOIN repos r ON r.id = e.repo_id
          LEFT JOIN people p ON p.login = e.actor
@@ -527,6 +541,7 @@ pub fn events(conn: &Connection, q: &EventQuery) -> Result<Vec<Event>> {
             actor_following: r.get::<_, Option<bool>>(15)?.unwrap_or(false),
             actor_repo: r.get(16)?,
             actor_repo_stars: r.get(17)?,
+            actor_stars: r.get(18)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

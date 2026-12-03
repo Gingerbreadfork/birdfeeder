@@ -139,7 +139,10 @@ const INBOX_HEADLINE: Record<string, string> = {
   approval_requested: "Deployment approval requested in",
 };
 
-/** A line about who a visitor is: their following, and a well-starred repository of their own. */
+/**
+ * A line about who a visitor is: their following, a well-starred repository of their own,
+ * and whether they have starred your repositories before.
+ */
 function introduction(e: WatchEvent): Part[] | undefined {
   const followers = e.actor_followers ?? 0;
   const said: string[] = [];
@@ -151,6 +154,8 @@ function introduction(e: WatchEvent): Part[] | undefined {
   if (e.actor_repo && stars >= NOTED_REPO) {
     said.push(`Maintains ${e.actor_repo}, ${num(stars)} stars`);
   }
+  const starred = e.kind === "star" ? (e.actor_stars ?? 0) : 0;
+  if (starred >= 2) said.push(`Has now starred ${num(starred)} of your repositories`);
 
   const tag = followers >= RARE ? "Rare bird." : e.actor_following ? "You follow them." : null;
   const line = said.join(". ");

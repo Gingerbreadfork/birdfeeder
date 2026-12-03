@@ -1115,8 +1115,60 @@ pub fn notable_visitors(conn: &Connection, limit: i64) -> Result<Vec<Visitor>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// What to add to a notification about someone: their following, and a well-starred
-/// repository of their own.
+/// Someone who keeps coming back, with what they have done so far.
+#[derive(Debug, Serialize)]
+pub struct Familiar {
+    pub login: String,
+    pub avatar: Option<String>,
+    pub name: Option<String>,
+    /// Repositories of the account's they have starred, and forked.
+    pub stars: i64,
+    pub forks: i64,
+    pub issues: i64,
+    pub prs: i64,
+    pub follows: bool,
+    pub when: String,
+}
+
+/// The people who have turned up most often: two repos starred, or three visits of any kind.
+pub fn familiar_faces(conn: &Connection, limit: i64) -> Result<Vec<Familiar>> {
+    let viewer = account(conn).map_or_else(String::new, |a| a.login);
+    let mut stmt = conn.prepare(
+        "SELECT e.actor, MAX(e.actor_avatar), p.name,
+                COUNT(DISTINCT CASE WHEN e.kind = 'star' THEN e.repo_id END) AS stars,
+                COUNT(DISTINCT CASE WHEN e.kind = 'fork' THEN e.repo_id END) AS forks,
+                COALESCE(SUM(e.kind = 'issue'), 0) AS issues,
+                COALESCE(SUM(e.kind = 'pr'), 0) AS prs,
+                EXISTS (SELECT 1 FROM followers f WHERE f.login = e.actor) AS follows,
+                MAX(e.occurred_at)
+         FROM events e
+         LEFT JOIN people p ON p.login = e.actor
+         WHERE e.kind IN ('star', 'fork', 'issue', 'pr')
+           AND e.actor IS NOT NULL AND lower(e.actor) != lower(?1)
+           AND e.actor NOT LIKE '%[bot]' AND json_extract(e.meta, '$.bot') IS NULL
+         GROUP BY e.actor
+         HAVING stars >= 2 OR stars + forks + issues + prs >= 3
+         ORDER BY stars + forks + issues + prs + follows DESC, MAX(e.occurred_at) DESC
+         LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![viewer, limit], |r| {
+        Ok(Familiar {
+            login: r.get(0)?,
+            avatar: r.get(1)?,
+            name: r.get(2)?,
+            stars: r.get(3)?,
+            forks: r.get(4)?,
+            issues: r.get(5)?,
+            prs: r.get(6)?,
+            follows: r.get(7)?,
+            when: r.get(8)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What to add to a notification about someone: their following, a well-starred repository
+/// of their own, and whether they have starred the account's repositories before.
 pub fn introduce(conn: &Connection, notice: &mut Notice) -> Result<()> {
     let Some(login) = notice.actor.clone() else {
         return Ok(());
@@ -1172,6 +1224,23 @@ pub fn introduce(conn: &Connection, notice: &mut Notice) -> Result<()> {
             "{subject} {repo}, which has {} stars.",
             group_digits(stars)
         ));
+    }
+    if notice.kind == "star" {
+        let starred: i64 = conn.query_row(
+            "SELECT COUNT(DISTINCT repo_id) FROM events WHERE kind = 'star' AND actor = ?1",
+            [&login],
+            |r| r.get(0),
+        )?;
+        if starred >= 2 {
+            let subject = if said.is_empty() {
+                format!("{who} has")
+            } else {
+                "They have".to_string()
+            };
+            said.push(format!(
+                "{subject} now starred {starred} of your repositories."
+            ));
+        }
     }
     if !said.is_empty() {
         notice.body = said.join(" ");

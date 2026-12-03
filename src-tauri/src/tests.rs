@@ -1435,6 +1435,15 @@ fn well_followed_visitors_are_introduced() {
     assert_eq!(common.body, "38 stars");
 }
 
+/// Records a star on a second and third repo, which `star_at` cannot.
+fn star_on(conn: &Connection, repo_id: &str, repo: &str, who: &str, at: &str) {
+    db::insert_event(
+        conn,
+        &apply::star_event_for(repo_id, repo, &actor(who), at, true),
+    )
+    .unwrap();
+}
+
 #[test]
 fn a_visitor_is_introduced_by_more_than_their_following() {
     let conn = db::open_in_memory().unwrap();
@@ -1464,6 +1473,48 @@ fn a_visitor_is_introduced_by_more_than_their_following() {
         maintainer.body,
         "heron is followed by 250. They maintain heron/pond, which has 4,200 stars."
     );
+
+    star_on(&conn, "R_1", "me/tool", "wren", BEFORE);
+    star_on(&conn, "R_2", "me/other", "wren", AFTER);
+    let mut back = notice("wren");
+    crate::highlights::introduce(&conn, &mut back).unwrap();
+    assert_eq!(back.body, "wren has now starred 2 of your repositories.");
+
+    // Each star row says how many repositories its giver had starred by then.
+    let stars = events(&conn, "star");
+    let counts: Vec<Option<i64>> = stars.iter().map(|e| e.actor_stars).collect();
+    assert_eq!(counts, [Some(2), Some(1)]);
+}
+
+#[test]
+fn familiar_faces_are_the_people_who_come_back() {
+    let conn = db::open_in_memory().unwrap();
+    sign_in(&conn, 0);
+    star_on(&conn, "R_1", "me/tool", "wren", BEFORE);
+    star_on(&conn, "R_2", "me/other", "wren", AFTER);
+    star_on(&conn, "R_1", "me/tool", "robin", BEFORE);
+    star_on(&conn, "R_1", "me/tool", "me", BEFORE);
+    star_on(&conn, "R_2", "me/other", "me", BEFORE);
+    let act = activity(
+        vec![],
+        vec![
+            ticket(1, "crow", "User", BEFORE),
+            ticket(2, "crow", "User", BEFORE),
+        ],
+        vec![
+            ticket(3, "crow", "User", BEFORE),
+            ticket(4, "bot", "Bot", BEFORE),
+        ],
+    );
+    sync(&conn, SEEDED, &repo(0), Some(&act), None);
+    conn.execute("INSERT INTO followers (login) VALUES ('wren')", [])
+        .unwrap();
+
+    let faces = crate::highlights::familiar_faces(&conn, 10).unwrap();
+    let logins: Vec<&str> = faces.iter().map(|f| f.login.as_str()).collect();
+    assert_eq!(logins, ["wren", "crow"]);
+    assert_eq!((faces[0].stars, faces[0].follows), (2, true));
+    assert_eq!((faces[1].issues, faces[1].prs), (2, 1));
 }
 
 #[test]

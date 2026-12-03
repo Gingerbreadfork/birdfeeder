@@ -40,6 +40,10 @@ people follow them, and where they work. Someone followed by a thousand people o
 rare bird, and gets called one. Someone you follow yourself is pointed out, and so is anyone
 who maintains a repository with a thousand stars of its own.
 
+**Knows a familiar face.** A star from someone who has starred your other work says so. The
+life list's tab keeps the people who come back most, with what each has starred, forked and
+opened. Choose one and the list narrows to everything they have done.
+
 **Shows what is nearly yours.** *Up next* lists the milestones you will reach soonest, how
 far off each one is, and roughly when you will get there at the pace of the last month. One
 star to go is a good reason to keep an eye on things.
@@ -224,7 +228,8 @@ whole day with the button beside its date.
 
 The chips above the list filter by kind. The grid on the overview filters by kind and day.
 A repository's page has a button that narrows the list to that repository. The life list
-has its own tab, along with the most notable people who have come by.
+has its own tab, along with the most notable people who have come by and the ones who keep
+coming back.
 
 Ctrl+R checks now. Ctrl+1 to Ctrl+5 switch tabs. Esc clears the filters. Ctrl+Q quits.
 

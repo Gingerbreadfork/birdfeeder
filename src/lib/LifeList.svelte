@@ -1,10 +1,10 @@
 <script lang="ts">
   import Bird from "./Bird.svelte";
   import { open } from "./api";
-  import { ago, num, shortDate } from "./format";
+  import { ago, num, plural, shortDate } from "./format";
   import { repoName } from "./kinds";
   import { watcher } from "./state.svelte";
-  import type { Sighting, Visitor } from "./types";
+  import type { Familiar, Sighting, Visitor } from "./types";
 
   const list = $derived(watcher.lifeList);
 
@@ -31,6 +31,18 @@
   function known(v: Visitor): string {
     if (v.top_repo) return `Maintains ${v.top_repo}, `;
     return v.company ? `${v.company.trim().replace(/^@/, "")}, ` : "";
+  }
+
+  /** Everything someone has done so far, as one line. */
+  function history(f: Familiar): string {
+    const said: string[] = [];
+    if (f.stars) said.push(`starred ${plural(f.stars, "repository", "repositories")}`);
+    if (f.forks) said.push(`forked ${num(f.forks)}`);
+    if (f.issues) said.push(`opened ${plural(f.issues, "issue")}`);
+    if (f.prs) said.push(`${f.issues ? "" : "opened "}${plural(f.prs, "pull request")}`);
+    if (f.follows) said.push("follows you");
+    const line = said.join(", ");
+    return line.charAt(0).toUpperCase() + line.slice(1);
   }
 
   function avatar(url: string): string {
@@ -124,6 +136,28 @@
     </section>
   {/if}
 
+  {#if list.familiar.length}
+    <section class="panel">
+      <header>
+        <h2>Familiar faces</h2>
+        <p class="muted">The people who keep coming back</p>
+      </header>
+      <ul class="visitors">
+        {#each list.familiar as f (f.login)}
+          <li>
+            <button onclick={() => watcher.showPerson(f.login)} title="Show everything {f.login} has done">
+              {#if f.avatar}<img src={avatar(f.avatar)} alt="" width="32" height="32" loading="lazy" />{/if}
+              <span class="who">
+                <strong>{f.name || f.login}</strong>
+                <span class="muted">{history(f)}</span>
+              </span>
+              <span class="followers muted">{ago(f.when, watcher.now)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 {/if}
 
 <style>

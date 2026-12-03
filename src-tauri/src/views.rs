@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::apply::glob_match;
 use crate::db;
 use crate::github::{Asset, Referrer, User};
-use crate::highlights::{self, Goal, Records, Sighting, Streak, Visitor};
+use crate::highlights::{self, Familiar, Goal, Records, Sighting, Streak, Visitor};
 
 #[derive(Debug, Serialize)]
 pub struct Point {
@@ -472,11 +472,14 @@ pub struct LifeList {
     pub sightings: Vec<Sighting>,
     /// The most notable people who have starred, forked or followed.
     pub visitors: Vec<Visitor>,
+    /// The people who have come by most often.
+    pub familiar: Vec<Familiar>,
 }
 
 pub fn life_list(conn: &Connection) -> Result<LifeList> {
     Ok(LifeList {
         sightings: highlights::life_list(conn)?,
         visitors: highlights::notable_visitors(conn, 12)?,
+        familiar: highlights::familiar_faces(conn, 12)?,
     })
 }

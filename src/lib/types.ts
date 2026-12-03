@@ -54,6 +54,8 @@ export interface WatchEvent {
   /** The actor's most starred repository of their own, and its stars. */
   actor_repo: string | null;
   actor_repo_stars: number | null;
+  /** For a star, how many of the account's repositories the actor had starred by then. */
+  actor_stars: number | null;
   subject: string | null;
   number: number | null;
   count: number;
@@ -66,6 +68,8 @@ export interface WatchEvent {
 export interface EventQuery {
   kinds?: string[];
   repo_id?: string | null;
+  /** Only events by this login. */
+  actor?: string | null;
   unread_only?: boolean;
   day?: string | null;
   /** Only events older than this one, as its time and id. */
@@ -184,9 +188,23 @@ export interface Visitor {
   when: string;
 }
 
+/** Someone who keeps coming back, with what they have done so far. */
+export interface Familiar {
+  login: string;
+  avatar: string | null;
+  name: string | null;
+  stars: number;
+  forks: number;
+  issues: number;
+  prs: number;
+  follows: boolean;
+  when: string;
+}
+
 export interface LifeList {
   sightings: Sighting[];
   visitors: Visitor[];
+  familiar: Familiar[];
 }
 
 export interface RepoRow {

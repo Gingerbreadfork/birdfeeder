@@ -80,6 +80,8 @@ class Watcher {
   unreadOnly = $state(false);
   day = $state<string | null>(null);
   repoFilter = $state<{ id: string; name: string } | null>(null);
+  /** The login whose activity alone is shown. */
+  person = $state<string | null>(null);
 
   page = $state<Page>("overview");
   overview = $state.raw<Overview | null>(null);
@@ -138,7 +140,7 @@ class Watcher {
   }
 
   get filtered(): boolean {
-    return Boolean(this.lane || this.unreadOnly || this.day || this.repoFilter);
+    return Boolean(this.lane || this.unreadOnly || this.day || this.repoFilter || this.person);
   }
 
   /** Unread rows among those the list is showing. */
@@ -151,6 +153,7 @@ class Watcher {
     return {
       kinds: LANES.find((l) => l.id === this.lane)?.kinds ?? [],
       repo_id: this.repoFilter?.id ?? null,
+      actor: this.person,
       day: this.day,
     };
   }
@@ -321,11 +324,27 @@ class Watcher {
     this.refilter();
   }
 
+  setPerson(login: string | null) {
+    this.person = login;
+    this.refilter();
+  }
+
+  /** Shows everything one person has done, and nothing else. */
+  showPerson(login: string) {
+    this.lane = null;
+    this.unreadOnly = false;
+    this.day = null;
+    this.repoFilter = null;
+    this.setPerson(login);
+    if (narrow.current) this.go("activity");
+  }
+
   clearFilters() {
     this.lane = null;
     this.unreadOnly = false;
     this.day = null;
     this.repoFilter = null;
+    this.person = null;
     this.refilter();
   }
 

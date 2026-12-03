@@ -85,6 +85,11 @@
         {shortDate(watcher.day)} <span aria-hidden="true">×</span>
       </button>
     {/if}
+    {#if watcher.person}
+      <button class="chip on" onclick={() => watcher.setPerson(null)} title="Show everyone">
+        {watcher.person} <span aria-hidden="true">×</span>
+      </button>
+    {/if}
     {#if watcher.repoFilter}
       <button class="chip on" onclick={() => watcher.setRepoFilter(null)} title="Show every repository">
         {watcher.repoFilter.name} <span aria-hidden="true">×</span>
