@@ -20,7 +20,7 @@
     height?: number;
   } = $props();
 
-  const PAD = { top: 8, right: 4, bottom: 22, left: 34 };
+  const PAD = { top: 8, right: 4, bottom: 22 };
 
   let width = $state(0);
   let hover = $state<number | null>(null);
@@ -28,7 +28,9 @@
 
   const ticks = $derived(niceTicks(Math.max(1, ...data.map((d) => d.value)), 3));
   const top = $derived(ticks[ticks.length - 1]);
-  const plotW = $derived(Math.max(0, width - PAD.left - PAD.right));
+  /** Room on the left for the widest label on the axis. */
+  const gutter = $derived(Math.max(34, 12 + 7 * Math.max(...ticks.map((t) => short(t).length))));
+  const plotW = $derived(Math.max(0, width - gutter - PAD.right));
   const plotH = $derived(height - PAD.top - PAD.bottom);
   const band = $derived(data.length ? plotW / data.length : 0);
   const bar = $derived(Math.max(1, Math.min(24, band - 2)));
@@ -37,7 +39,7 @@
 
   /** A column with a rounded top and a square foot on the baseline. */
   function column(i: number, value: number): string {
-    const left = PAD.left + i * band + (band - bar) / 2;
+    const left = gutter + i * band + (band - bar) / 2;
     const base = y(0);
     const h = Math.max(value > 0 ? 2 : 0, base - y(value));
     const r = Math.min(4, bar / 2, h);
@@ -49,7 +51,7 @@
   /** Reads the column under the pointer, or under a finger sliding along the chart. */
   function track(e: PointerEvent) {
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const i = Math.floor((e.clientX - box.left - PAD.left) / band);
+    const i = Math.floor((e.clientX - box.left - gutter) / band);
     hover = band > 0 && i >= 0 && i < data.length ? i : null;
   }
 
@@ -78,8 +80,8 @@
   {#if width > 0}
     <svg {width} {height} style:--series={color}>
       {#each ticks as tick (tick)}
-        <line class="rule" x1={PAD.left} x2={PAD.left + plotW} y1={y(tick)} y2={y(tick)} />
-        <text class="tick" x={PAD.left - 8} y={y(tick)} dy="0.32em" text-anchor="end">{short(tick)}</text>
+        <line class="rule" x1={gutter} x2={gutter + plotW} y1={y(tick)} y2={y(tick)} />
+        <text class="tick" x={gutter - 8} y={y(tick)} dy="0.32em" text-anchor="end">{short(tick)}</text>
       {/each}
       {#each data as d, i (d.date)}
         <path class={["bar", { lit: hover === i }]} d={column(i, d.value)} />
@@ -87,7 +89,7 @@
           {@const last = i === data.length - 1}
           <text
             class="tick"
-            x={PAD.left + (last ? data.length : i + 0.5) * band}
+            x={gutter + (last ? data.length : i + 0.5) * band}
             y={height - 6}
             text-anchor={last ? "end" : "middle"}
           >
@@ -99,7 +101,7 @@
     {#if picked && hover !== null}
       <div
         class="tip"
-        style:left="{Math.min(Math.max(PAD.left + (hover + 0.5) * band, 70), width - 70)}px"
+        style:left="{Math.min(Math.max(gutter + (hover + 0.5) * band, 70), width - 70)}px"
         style:top="{y(picked.value)}px"
       >
         <strong>{plural(picked.value, ...unit)}</strong>
