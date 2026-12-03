@@ -111,6 +111,28 @@ class MainActivity : TauriActivity() {
         false
       }
     }
+
+    // Opens the share sheet with a copy of the app's data that was saved to the cache
+    // under this name.
+    @JavascriptInterface
+    fun shareCopy(name: String): Boolean {
+      return try {
+        val copy = File(File(cacheDir, "copies"), name)
+        if (name.contains('/') || !copy.isFile) return false
+        val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", copy)
+        val send = Intent(Intent.ACTION_SEND).apply {
+          type = "application/vnd.sqlite3"
+          putExtra(Intent.EXTRA_STREAM, uri)
+          clipData = ClipData.newRawUri(null, uri)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runOnUiThread { startActivity(Intent.createChooser(send, null)) }
+        true
+      } catch (e: Exception) {
+        Log.w("Birdfeeder", "Could not share the copy", e)
+        false
+      }
+    }
   }
 
   // Dark mode changes without the activity starting over, so the bars and window follow by hand.

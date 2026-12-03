@@ -1706,6 +1706,160 @@ async fn live_registries() {
 }
 
 #[test]
+fn a_copy_from_another_device_adds_its_history_once() {
+    use crate::db::NewEvent;
+    use crate::transfer;
+    let dir = std::env::temp_dir().join(format!("birdfeeder-copy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let noticed = |conn: &Connection, key: &str, kind: &'static str, at: &str| {
+        let event = NewEvent {
+            key: key.into(),
+            kind,
+            repo_id: Some("R_1".into()),
+            occurred_at: at.into(),
+            count: 3,
+            ..Default::default()
+        };
+        db::insert_event(conn, &event).unwrap();
+    };
+    let views_on = |conn: &Connection, date: &str, views: i64| {
+        conn.execute(
+            "INSERT INTO traffic_daily (repo_id, date, views) VALUES ('R_1', ?1, ?2)",
+            rusqlite::params![date, views],
+        )
+        .unwrap();
+    };
+    let phone_began = "2026-02-01T00:00:00Z";
+
+    // The computer has watched since January.
+    let desktop = db::open_in_memory().unwrap();
+    sign_in(&desktop, 0);
+    db::meta_set(&desktop, "tracking_since", SEEDED).unwrap();
+    star_on(&desktop, "R_1", "me/tool", "ann", BEFORE);
+    star_on(&desktop, "R_1", "me/tool", "bob", AFTER);
+    noticed(
+        &desktop,
+        "downloads:R_1:2026-01-15",
+        "downloads",
+        "2026-01-15T12:00:00Z",
+    );
+    noticed(
+        &desktop,
+        "unfollow:cat:2026-01-20T00:00:00Z",
+        "unfollow",
+        "2026-01-20T00:00:00Z",
+    );
+    noticed(
+        &desktop,
+        "downloads:R_1:2026-02-02",
+        "downloads",
+        "2026-02-02T12:00:00Z",
+    );
+    noticed(
+        &desktop,
+        "unfollow:dan:2026-02-03T00:00:00Z",
+        "unfollow",
+        "2026-02-03T00:00:00Z",
+    );
+    views_on(&desktop, "2026-01-15", 40);
+    views_on(&desktop, "2026-02-02", 9);
+    let copy = dir.join("copy.db");
+    transfer::export(&desktop, &copy).unwrap();
+
+    // The phone began in February, and has seen some of the same things since.
+    let mut phone = db::open_in_memory().unwrap();
+    sign_in(&phone, 0);
+    db::meta_set(&phone, "tracking_since", phone_began).unwrap();
+    star_on(&phone, "R_1", "me/tool", "ann", BEFORE);
+    noticed(
+        &phone,
+        "downloads:R_1:2026-02-02",
+        "downloads",
+        "2026-02-02T18:00:00Z",
+    );
+    noticed(
+        &phone,
+        "unfollow:dan:2026-02-03T00:04:00Z",
+        "unfollow",
+        "2026-02-03T00:04:00Z",
+    );
+    views_on(&phone, "2026-02-02", 12);
+
+    let unread = db::unread_count(&phone).unwrap();
+    let got = transfer::import(&mut phone, &copy).unwrap();
+    // Bob's star, and the two things only the computer was there to notice.
+    assert_eq!(got.events, 3);
+    assert_eq!(got.traffic_days, 1);
+    assert_eq!(got.since.as_deref(), Some(SEEDED));
+    assert_eq!(events(&phone, "star").len(), 2);
+    assert_eq!(events(&phone, "downloads").len(), 2);
+    assert_eq!(events(&phone, "unfollow").len(), 2);
+    // What a copy brings is history, not news.
+    assert_eq!(db::unread_count(&phone).unwrap(), unread);
+    assert_eq!(
+        db::meta_get(&phone, "tracking_since").unwrap().as_deref(),
+        Some(SEEDED)
+    );
+    let kept: i64 = phone
+        .query_row(
+            "SELECT views FROM traffic_daily WHERE date = '2026-02-02'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 12);
+
+    let again = transfer::import(&mut phone, &copy).unwrap();
+    assert_eq!(
+        (again.events, again.traffic_days, again.since),
+        (0, 0, None)
+    );
+
+    // A copy about someone else is refused, and so is one from a newer version.
+    let stranger = db::open_in_memory().unwrap();
+    let other = json!({
+        "id": 7, "login": "them", "name": null, "avatar_url": "", "html_url": "",
+        "followers": 0, "following": 0
+    });
+    db::meta_set(&stranger, "account", &other.to_string()).unwrap();
+    let theirs = dir.join("theirs.db");
+    transfer::export(&stranger, &theirs).unwrap();
+    let refused = transfer::import(&mut phone, &theirs).unwrap_err();
+    assert!(refused.to_string().contains("about them"), "{refused}");
+
+    let newer = dir.join("newer.db");
+    transfer::export(&desktop, &newer).unwrap();
+    let raw = Connection::open(&newer).unwrap();
+    raw.pragma_update(None, "user_version", 999).unwrap();
+    drop(raw);
+    let refused = transfer::import(&mut phone, &newer).unwrap_err();
+    assert!(
+        refused.to_string().contains("newer Birdfeeder"),
+        "{refused}"
+    );
+    assert_eq!(events(&phone, "star").len(), 2);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_copy_arrives_as_bytes_or_as_a_list_of_numbers() {
+    use crate::commands::body_bytes;
+    use tauri::ipc::InvokeBody;
+    assert_eq!(
+        body_bytes(&InvokeBody::Raw(vec![83, 81, 255])),
+        Some(vec![83, 81, 255])
+    );
+    assert_eq!(
+        body_bytes(&InvokeBody::Json(json!([83, 81, 255]))),
+        Some(vec![83, 81, 255])
+    );
+    assert_eq!(body_bytes(&InvokeBody::Json(json!([1, 256]))), None);
+    assert_eq!(body_bytes(&InvokeBody::Json(json!({ "0": 83 }))), None);
+}
+
+#[test]
 fn stories_are_reported_when_new_and_when_they_climb() {
     use crate::hackernews::Story;
     use crate::highlights::note_stories;

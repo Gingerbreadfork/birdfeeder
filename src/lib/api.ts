@@ -4,6 +4,7 @@ import type {
   AuthInfo,
   Downloads,
   EventQuery,
+  Imported,
   LifeList,
   Marks,
   Overview,
@@ -14,6 +15,9 @@ import type {
   Status,
   WatchEvent,
 } from "./types";
+
+/** How much of a copy is handed over at a time, in bytes. */
+const COPY_PIECE = 256 * 1024;
 
 export const api = {
   status: () => invoke<Status>("status"),
@@ -28,6 +32,17 @@ export const api = {
   /** Saves a card's PNG picture to the downloads folder, and answers with where it went. */
   saveCard: (repo: string, png: Uint8Array) =>
     invoke<string>("save_card", png, { headers: { "card-name": repo } }),
+  /** Saves a copy of everything collected, and answers with where it went. */
+  exportData: () => invoke<string>("export_data"),
+  /** Adds the history in a copy made on another device. */
+  importData: async (copy: Uint8Array) => {
+    await invoke<void>("import_begin");
+    // A phone's web view passes bytes on as text, so the copy goes over in small pieces.
+    for (let at = 0; at < copy.length; at += COPY_PIECE) {
+      await invoke<void>("import_chunk", copy.slice(at, at + COPY_PIECE));
+    }
+    return invoke<Imported>("import_data");
+  },
   downloads: () => invoke<Downloads>("downloads"),
   lifeList: () => invoke<LifeList>("life_list"),
   settings: () => invoke<Settings>("settings"),

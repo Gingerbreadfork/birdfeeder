@@ -159,6 +159,10 @@ few hours after, and tells you when there is one. Installing it takes one click,
 if you switch on automatic installs. On Android it links to the new APK instead. The check
 reads one file from this project's releases and sends nothing about you.
 
+**Moves between devices.** Settings can save a copy of everything collected, as a backup or
+to add to Birdfeeder on another device watching the same account. A phone installed last
+week can take on the years your computer has kept, and nothing is counted twice.
+
 **Only reads.** Birdfeeder cannot star, comment, close or mark anything as read. What it
 learns stays in a SQLite file on your computer or phone. There is no server, no account to
 create and no telemetry.
@@ -247,8 +251,8 @@ right.
 
 Settings holds the rest: how often to check, whether to include forks, archived
 repositories and organisation repositories, which events notify, which release files to
-leave out of the download count, which packages to count, and whether updates install by
-themselves.
+leave out of the download count, which packages to count, saving and adding copies of your
+data, and whether updates install by themselves.
 
 ## Under the hood
 

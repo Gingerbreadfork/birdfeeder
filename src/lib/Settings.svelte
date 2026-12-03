@@ -3,9 +3,9 @@
   import Bird from "./Bird.svelte";
   import SignIn from "./SignIn.svelte";
   import TokenForm from "./TokenForm.svelte";
-  import { api, open } from "./api";
-  import { clock, num } from "./format";
-  import { mobile } from "./platform";
+  import { api, open, reveal } from "./api";
+  import { clock, fullDate, num, plural } from "./format";
+  import { android, mobile } from "./platform";
   import { watcher } from "./state.svelte";
   import type { AuthInfo, NotifyKinds, Settings, Theme } from "./types";
 
@@ -102,6 +102,50 @@
   async function removeToken() {
     await api.clearToken();
     await loadAuth();
+  }
+
+  let copying = $state(false);
+  let picker = $state<HTMLInputElement>();
+  /** How the last save or addition of a copy went. */
+  let copy = $state<{ saved?: string; added?: string; problem?: string }>({});
+
+  /** Saves a copy of everything collected. A phone hands it to the share sheet. */
+  async function saveCopy() {
+    copying = true;
+    try {
+      const path = await api.exportData();
+      if (!mobile) copy = { saved: path };
+      else if (android?.shareCopy(path.split("/").pop() ?? "")) copy = {};
+      else copy = { problem: "The copy could not be shared." };
+    } catch (reason) {
+      copy = { problem: String(reason) };
+    }
+    copying = false;
+  }
+
+  /** Adds the history in the file that was picked. */
+  async function addCopy() {
+    const file = picker?.files?.[0];
+    if (!file) return;
+    copying = true;
+    try {
+      const got = await api.importData(new Uint8Array(await file.arrayBuffer()));
+      const brought = [
+        got.events ? plural(got.events, "event") : "",
+        got.traffic_days ? `${plural(got.traffic_days, "day")} of traffic` : "",
+      ].filter(Boolean);
+      const since = got.since ? ` The history here now begins on ${fullDate(new Date(got.since))}.` : "";
+      copy = {
+        added: brought.length
+          ? `Added ${brought.join(" and ")}.${since}`
+          : "Everything in that copy was already here.",
+      };
+      await watcher.refresh();
+    } catch (reason) {
+      copy = { problem: String(reason) };
+    }
+    if (picker) picker.value = "";
+    copying = false;
   }
 
   let checking = $state(false);
@@ -349,6 +393,35 @@
   </section>
 
   <section class="panel">
+    <h2>Your data</h2>
+    <p>
+      Everything Birdfeeder has collected is in one file on this {mobile ? "phone" : "computer"}.
+      A copy of it is a backup. It can also be added to Birdfeeder on another device that watches
+      the same account, which then has the history of both.
+    </p>
+    <div class="copies">
+      <button class="btn" onclick={saveCopy} disabled={copying}>
+        {mobile ? "Share a copy" : "Save a copy"}
+      </button>
+      <button class="btn" onclick={() => picker?.click()} disabled={copying}>
+        Add a copy from another device
+      </button>
+      <input type="file" hidden bind:this={picker} onchange={addCopy} />
+    </div>
+    {#if copy.saved}
+      <p role="status">
+        Saved as <span class="mono selectable">{copy.saved.split("/").pop()}</span> in your downloads.
+        <button class="link" onclick={() => copy.saved && reveal(copy.saved)}>Show in folder</button>
+      </p>
+    {:else if copy.added}
+      <p role="status">{copy.added}</p>
+    {:else if copy.problem}
+      <p class="error" role="alert">{copy.problem}</p>
+    {/if}
+    <p class="hint">A copy does not hold your access token.</p>
+  </section>
+
+  <section class="panel">
     <h2>Updates</h2>
     {#if watcher.status.demo}
       <p>Birdfeeder does not look for updates while it is showing sample data.</p>
@@ -475,6 +548,12 @@
 
   .update .hint {
     overflow-wrap: anywhere;
+  }
+
+  .copies {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .warnings {

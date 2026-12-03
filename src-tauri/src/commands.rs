@@ -11,7 +11,7 @@ use crate::db::{self, Event, EventQuery, Marks};
 use crate::github::GitHub;
 use crate::settings::Settings;
 use crate::watch::{self, AppState, Status};
-use crate::{apply, signin, views};
+use crate::{apply, signin, transfer, views};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -210,6 +210,131 @@ pub fn write_new(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> std::io::Re
             Err(e) => return Err(e),
         }
     }
+}
+
+/// The first path of the form `stem.ext`, `stem-2.ext` and so on that no file has yet.
+pub fn free_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    (1..)
+        .map(|n| match n {
+            1 => dir.join(format!("{stem}.{ext}")),
+            n => dir.join(format!("{stem}-{n}.{ext}")),
+        })
+        .find(|path| !path.exists())
+        .expect("a free file name")
+}
+
+/// Saves a copy of everything collected and returns where it went. A computer puts it in
+/// the downloads folder. A phone puts it in its cache, for the share sheet to hand on.
+#[tauri::command]
+pub async fn export_data(app: AppHandle) -> CmdResult<String> {
+    let paths = app.path();
+    let dir = if cfg!(mobile) {
+        paths.app_cache_dir().map_err(fail)?.join("copies")
+    } else {
+        paths
+            .download_dir()
+            .or_else(|_| paths.home_dir())
+            .map_err(fail)?
+    };
+    with_db(&app, move |conn| {
+        if cfg!(mobile) {
+            // Only the newest copy is worth the room.
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        std::fs::create_dir_all(&dir)?;
+        let stem = format!("birdfeeder-{}", chrono::Local::now().format("%Y-%m-%d"));
+        let path = free_path(&dir, &stem, "db");
+        transfer::export(conn, &path)?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+const NOT_A_COPY: &str = "This file is not a copy made by Birdfeeder.";
+/// Where a copy from another device is put together before it is added.
+const INCOMING: &str = "incoming.db";
+
+/// The bytes the page sent as a request's body. A computer's web view sends them as they
+/// are, and a phone's sends a list of numbers.
+pub fn body_bytes(body: &tauri::ipc::InvokeBody) -> Option<Vec<u8>> {
+    match body {
+        tauri::ipc::InvokeBody::Raw(bytes) => Some(bytes.clone()),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(numbers)) => numbers
+            .iter()
+            .map(|n| n.as_u64().and_then(|n| u8::try_from(n).ok()))
+            .collect(),
+        tauri::ipc::InvokeBody::Json(_) => None,
+    }
+}
+
+fn incoming(app: &AppHandle) -> CmdResult<PathBuf> {
+    let dir = app.path().app_cache_dir().map_err(fail)?;
+    std::fs::create_dir_all(&dir).map_err(fail)?;
+    Ok(dir.join(INCOMING))
+}
+
+/// Removes a copy that was being put together, and what SQLite left beside it.
+fn clear_incoming(path: &Path) {
+    for end in ["", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(end);
+        let _ = std::fs::remove_file(name);
+    }
+}
+
+/// Makes ready to receive a copy from another device, a piece at a time.
+#[tauri::command]
+pub async fn import_begin(app: AppHandle) -> CmdResult<()> {
+    clear_incoming(&incoming(&app)?);
+    Ok(())
+}
+
+/// Takes the next piece of the copy, which is the request's body.
+#[tauri::command]
+pub async fn import_chunk(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult<()> {
+    let bytes = body_bytes(request.body()).ok_or(NOT_A_COPY)?;
+    let path = incoming(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?
+            .write_all(&bytes)
+    })
+    .await
+    .map_err(fail)?
+    .map_err(fail)
+}
+
+/// Adds the history in the copy that was received to what is already here.
+#[tauri::command]
+pub async fn import_data(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<transfer::Imported> {
+    let path = incoming(&app)?;
+    let imported = {
+        // A check must not write while the copy is being added.
+        let _paused = state.pause().await;
+        with_db(&app, move |conn| {
+            let starts_right = std::fs::File::open(&path).is_ok_and(|mut file| {
+                let mut start = [0; transfer::SQLITE_START.len()];
+                std::io::Read::read_exact(&mut file, &mut start).is_ok()
+                    && start == transfer::SQLITE_START
+            });
+            let imported = if starts_right {
+                transfer::import(conn, &path)
+            } else {
+                Err(anyhow::anyhow!(NOT_A_COPY))
+            };
+            clear_incoming(&path);
+            imported
+        })
+        .await?
+    };
+    unread(&app).await?;
+    let _ = app.emit("synced", 0);
+    Ok(imported)
 }
 
 #[tauri::command]

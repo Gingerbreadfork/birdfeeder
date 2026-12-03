@@ -14,6 +14,7 @@ mod signin;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod transfer;
 #[cfg(desktop)]
 mod tray;
 mod views;
@@ -126,6 +127,10 @@ pub fn run() {
             commands::repos,
             commands::repo_detail,
             commands::save_card,
+            commands::export_data,
+            commands::import_begin,
+            commands::import_chunk,
+            commands::import_data,
             commands::downloads,
             commands::life_list,
             commands::marks,

@@ -18,6 +18,8 @@ interface AndroidBridge {
   setTheme(theme: string): void;
   /** Hands a PNG picture to the share sheet, with a line of text to go with it. */
   shareImage(name: string, base64: string, text: string): boolean;
+  /** Hands a saved copy of the app's data to the share sheet, by its file name. */
+  shareCopy(name: string): boolean;
 }
 
 export const android = (window as { BirdfeederAndroid?: AndroidBridge }).BirdfeederAndroid;

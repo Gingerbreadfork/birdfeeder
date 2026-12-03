@@ -299,6 +299,14 @@ export interface Downloads {
   packages: PackageRow[];
 }
 
+/** What adding a copy from another device brought in. */
+export interface Imported {
+  events: number;
+  traffic_days: number;
+  /** When the copy's history begins, if that is earlier than this device's own. */
+  since: string | null;
+}
+
 export interface NotifyKinds {
   star: boolean;
   issue: boolean;

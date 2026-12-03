@@ -165,13 +165,20 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE people ADD COLUMN top_repo_stars INTEGER",
 ];
 
+/// The schema version of a database that has had every change.
+pub const CURRENT_VERSION: i64 = MIGRATIONS.len() as i64;
+
+pub fn schema_version(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
 /// Creates the tables and applies the changes this database has not had yet. The write lock
 /// is held throughout, so a second connection opening the file waits instead of migrating too.
-fn prepare(conn: &Connection) -> Result<()> {
+pub fn prepare(conn: &Connection) -> Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
     let migrated = (|| -> Result<()> {
         conn.execute_batch(SCHEMA)?;
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let version = schema_version(conn)?;
         for (done, change) in MIGRATIONS.iter().enumerate().skip(version as usize) {
             conn.execute_batch(change)?;
             conn.pragma_update(None, "user_version", done as i64 + 1)?;
