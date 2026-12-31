@@ -360,6 +360,9 @@ cargo test                           # the event rules, against an in-memory dat
 cargo test -- --ignored live_sync    # one real check, using the GitHub CLI's login
 ```
 
+Every push to `main` and every pull request runs the first two, along with
+`cargo fmt --check` and `cargo clippy`.
+
 The interface is in `src/`. In `src-tauri/src/`, `github.rs` talks to the API, `sync.rs`
 decides what to fetch, `apply.rs` turns what came back into events, and `watch.rs` runs the
 background loop and the notifications. `background.rs` is the check Android's scheduler
