@@ -1068,6 +1068,127 @@ fn star_history_ends_at_the_current_total() {
 }
 
 #[test]
+fn referrers_and_pages_are_kept_for_each_fortnight() {
+    use crate::github::{Page, Referrer, Traffic};
+
+    let conn = db::open_in_memory().unwrap();
+    let ignore = ignore();
+    sync(
+        &conn,
+        SEEDED,
+        &repo(0),
+        Some(&activity(vec![], vec![], vec![])),
+        None,
+    );
+    let read = |source: &str, views: i64| Traffic {
+        views: Vec::new(),
+        clones: Vec::new(),
+        referrers: vec![Referrer {
+            referrer: source.into(),
+            count: views,
+            uniques: views / 2,
+        }],
+        pages: Some(vec![Page {
+            path: "/me/tool/issues".into(),
+            title: "Issues".into(),
+            count: views / 4,
+            uniques: views / 8,
+        }]),
+    };
+    let record = |now: &str, traffic: &Traffic| {
+        let ctx = ctx(now, &ignore);
+        let mut notices = Vec::new();
+        apply::traffic(&conn, &ctx, "R_1", "me/tool", "", traffic, &mut notices).unwrap();
+    };
+
+    // The first fortnight of 2026 ends on 14 January.
+    record("2026-01-11T00:00:00Z", &read("Google", 40));
+    record("2026-01-14T09:00:00Z", &read("lobste.rs", 200));
+    record("2026-01-15T09:00:00Z", &read("lobste.rs", 180));
+    record("2026-01-20T09:00:00Z", &read("github.com", 12));
+
+    let detail = views::repo_detail(&conn, "R_1", &ignore).unwrap().unwrap();
+    let kept: Vec<(&str, &str, i64, i64)> = detail
+        .sources
+        .iter()
+        .map(|s| {
+            (
+                s.date.as_str(),
+                s.referrers[0].referrer.as_str(),
+                s.referrers[0].count,
+                s.pages[0].count,
+            )
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ("2026-01-20", "github.com", 12, 3),
+            ("2026-01-14", "lobste.rs", 200, 50)
+        ]
+    );
+    assert_eq!(detail.sources[0].referrers.len(), 1);
+
+    // Pages that could not be read leave the fortnight's stored ones alone.
+    let mut without = read("Bing", 8);
+    without.pages = None;
+    record("2026-01-21T09:00:00Z", &without);
+    let detail = views::repo_detail(&conn, "R_1", &ignore).unwrap().unwrap();
+    assert_eq!(detail.sources[0].date, "2026-01-21");
+    assert_eq!(detail.sources[0].referrers[0].referrer, "Bing");
+    assert_eq!(detail.sources[0].pages[0].count, 3);
+}
+
+#[test]
+fn the_old_table_of_referrers_becomes_the_first_reading() {
+    let conn = db::open_in_memory().unwrap();
+    sync(
+        &conn,
+        SEEDED,
+        &repo(0),
+        Some(&activity(vec![], vec![], vec![])),
+        None,
+    );
+    conn.execute_batch(
+        "CREATE TABLE referrers (
+           repo_id TEXT NOT NULL, referrer TEXT NOT NULL, count INTEGER NOT NULL,
+           uniques INTEGER NOT NULL, PRIMARY KEY (repo_id, referrer));
+         INSERT INTO referrers VALUES ('R_1', 'Google', 31, 20), ('R_gone', 'Bing', 2, 1);
+         UPDATE repos SET traffic_at = '2026-01-20T09:00:00Z' WHERE id = 'R_1';
+         PRAGMA user_version = 3;",
+    )
+    .unwrap();
+    db::prepare(&conn).unwrap();
+
+    let moved: (i64, String, String, i64, i64) = conn
+        .query_row(
+            "SELECT period, date, referrer, count, uniques FROM traffic_referrers",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        moved,
+        (
+            db::fortnight("2026-01-20").unwrap(),
+            "2026-01-20".to_string(),
+            "Google".to_string(),
+            31,
+            20
+        )
+    );
+    let left: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name = 'referrers'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(db::schema_version(&conn).unwrap(), db::CURRENT_VERSION);
+}
+
+#[test]
 fn a_burst_of_views_is_reported_once() {
     use crate::github::{Referrer, Traffic, TrafficPoint};
     use chrono::{Duration, Utc};
@@ -1100,6 +1221,7 @@ fn a_burst_of_views_is_reported_once() {
             count: 180,
             uniques: 150,
         }],
+        pages: Some(Vec::new()),
     };
     let mut notices = Vec::new();
     let record = |traffic: &Traffic, notices: &mut Vec<Notice>| {
@@ -1775,6 +1897,29 @@ fn a_copy_from_another_device_adds_its_history_once() {
     );
     views_on(&desktop, "2026-01-15", 40);
     views_on(&desktop, "2026-02-02", 9);
+    let came_from = |conn: &Connection, date: &str, referrer: &str| {
+        conn.execute(
+            "INSERT INTO traffic_referrers (repo_id, period, date, referrer, count, uniques)
+             VALUES ('R_1', ?1, ?2, ?3, 5, 4)",
+            rusqlite::params![db::fortnight(date).unwrap(), date, referrer],
+        )
+        .unwrap();
+    };
+    let opened = |conn: &Connection, date: &str, path: &str| {
+        conn.execute(
+            "INSERT INTO traffic_pages (repo_id, period, date, path, count, uniques)
+             VALUES ('R_1', ?1, ?2, ?3, 5, 4)",
+            rusqlite::params![db::fortnight(date).unwrap(), date, path],
+        )
+        .unwrap();
+    };
+    // Three fortnights: one ending 14 January, one ending 11 February, one ending 25 February.
+    came_from(&desktop, "2026-01-14", "lobste.rs");
+    came_from(&desktop, "2026-01-14", "Google");
+    opened(&desktop, "2026-01-14", "/me/tool");
+    came_from(&desktop, "2026-02-03", "Google");
+    opened(&desktop, "2026-02-03", "/me/tool/issues");
+    came_from(&desktop, "2026-02-24", "Bing");
     let copy = dir.join("copy.db");
     transfer::export(&desktop, &copy).unwrap();
 
@@ -1796,6 +1941,9 @@ fn a_copy_from_another_device_adds_its_history_once() {
         "2026-02-03T00:04:00Z",
     );
     views_on(&phone, "2026-02-02", 12);
+    came_from(&phone, "2026-02-02", "github.com");
+    came_from(&phone, "2026-02-25", "reddit.com");
+    opened(&phone, "2026-02-25", "/me/tool/pulls");
 
     let unread = db::unread_count(&phone).unwrap();
     let got = transfer::import(&mut phone, &copy).unwrap();
@@ -1820,8 +1968,35 @@ fn a_copy_from_another_device_adds_its_history_once() {
         )
         .unwrap();
     assert_eq!(kept, 12);
+    // A fortnight the phone never read arrives. Where both read one, the later reading
+    // is kept whole, pages and all.
+    let listed = |conn: &Connection, column: &str, table: &str| -> Vec<String> {
+        conn.prepare(&format!(
+            "SELECT date || ' ' || {column} FROM {table} ORDER BY date, {column}"
+        ))
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    };
+    let referrers = [
+        "2026-01-14 Google",
+        "2026-01-14 lobste.rs",
+        "2026-02-03 Google",
+        "2026-02-25 reddit.com",
+    ];
+    let pages = [
+        "2026-01-14 /me/tool",
+        "2026-02-03 /me/tool/issues",
+        "2026-02-25 /me/tool/pulls",
+    ];
+    assert_eq!(listed(&phone, "referrer", "traffic_referrers"), referrers);
+    assert_eq!(listed(&phone, "path", "traffic_pages"), pages);
 
     let again = transfer::import(&mut phone, &copy).unwrap();
+    assert_eq!(listed(&phone, "referrer", "traffic_referrers"), referrers);
+    assert_eq!(listed(&phone, "path", "traffic_pages"), pages);
     assert_eq!(
         (again.events, again.traffic_days, again.since),
         (0, 0, None)

@@ -1241,7 +1241,43 @@ pub fn inbox(
     Ok(())
 }
 
-/// Stores a repo's daily views and clones and reports an unusual burst of views.
+/// Stores where a repo's visitors came from and which pages they opened, as the
+/// reading for the current fortnight. A later reading in the same fortnight replaces it.
+fn keep_sources(conn: &Connection, ctx: &Ctx, repo_id: &str, traffic: &Traffic) -> Result<()> {
+    let day = &ctx.now[..10.min(ctx.now.len())];
+    let Some(period) = db::fortnight(day) else {
+        return Ok(());
+    };
+    conn.execute(
+        "DELETE FROM traffic_referrers WHERE repo_id = ?1 AND period = ?2",
+        params![repo_id, period],
+    )?;
+    for r in &traffic.referrers {
+        conn.execute(
+            "INSERT OR REPLACE INTO traffic_referrers (repo_id, period, date, referrer, count, uniques)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![repo_id, period, day, r.referrer, r.count, r.uniques],
+        )?;
+    }
+    // Pages that could not be read leave the stored ones as they are.
+    let Some(pages) = &traffic.pages else {
+        return Ok(());
+    };
+    conn.execute(
+        "DELETE FROM traffic_pages WHERE repo_id = ?1 AND period = ?2",
+        params![repo_id, period],
+    )?;
+    for p in pages {
+        conn.execute(
+            "INSERT OR REPLACE INTO traffic_pages (repo_id, period, date, path, title, count, uniques)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![repo_id, period, day, p.path, p.title, p.count, p.uniques],
+        )?;
+    }
+    Ok(())
+}
+
+/// Stores a repo's traffic and reports an unusual burst of views.
 pub fn traffic(
     conn: &Connection,
     ctx: &Ctx,
@@ -1281,13 +1317,7 @@ pub fn traffic(
             params![repo_id, &day.timestamp[..10.min(day.timestamp.len())], day.count, day.uniques],
         )?;
     }
-    conn.execute("DELETE FROM referrers WHERE repo_id = ?1", [repo_id])?;
-    for r in &traffic.referrers {
-        conn.execute(
-            "INSERT OR REPLACE INTO referrers (repo_id, referrer, count, uniques) VALUES (?1, ?2, ?3, ?4)",
-            params![repo_id, r.referrer, r.count, r.uniques],
-        )?;
-    }
+    keep_sources(conn, ctx, repo_id, traffic)?;
     conn.execute(
         "UPDATE repos SET traffic_at = ?1 WHERE id = ?2",
         params![ctx.now, repo_id],

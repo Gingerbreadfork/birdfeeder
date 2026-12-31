@@ -59,8 +59,9 @@ fn prepare_copy(path: &Path) -> Result<()> {
     db::prepare(&copy)
 }
 
-/// Adds the history in a copy to this database. Nothing already here is changed or
-/// removed, and adding the same copy twice changes nothing the second time.
+/// Adds the history in a copy to this database. What is already here stays unless the
+/// copy holds a fuller count or a later reading of the same thing, and adding the same
+/// copy twice changes nothing the second time.
 ///
 /// The file at `path` is brought up to date in place, so it must be one the app may write to.
 pub fn import(conn: &mut Connection, path: &Path) -> Result<Imported> {
@@ -133,6 +134,36 @@ fn merge(conn: &mut Connection) -> Result<Imported> {
            view_uniques = MAX(view_uniques, excluded.view_uniques),
            clones = MAX(clones, excluded.clones),
            clone_uniques = MAX(clone_uniques, excluded.clone_uniques);
+
+         -- A fortnight's referrers and pages come whole from whichever device read them later.
+         DROP TABLE IF EXISTS temp.later_readings;
+         CREATE TEMP TABLE later_readings AS
+         SELECT o.repo_id, o.period
+         FROM (SELECT repo_id, period, MAX(date) AS date
+               FROM (SELECT repo_id, period, date FROM other.traffic_referrers
+                     UNION ALL
+                     SELECT repo_id, period, date FROM other.traffic_pages)
+               GROUP BY repo_id, period) o
+         WHERE o.date > MAX(
+           COALESCE((SELECT MAX(date) FROM main.traffic_referrers t
+                      WHERE t.repo_id = o.repo_id AND t.period = o.period), ''),
+           COALESCE((SELECT MAX(date) FROM main.traffic_pages t
+                      WHERE t.repo_id = o.repo_id AND t.period = o.period), ''));
+
+         DELETE FROM main.traffic_referrers
+         WHERE (repo_id, period) IN (SELECT repo_id, period FROM temp.later_readings);
+         DELETE FROM main.traffic_pages
+         WHERE (repo_id, period) IN (SELECT repo_id, period FROM temp.later_readings);
+
+         INSERT INTO main.traffic_referrers (repo_id, period, date, referrer, count, uniques)
+         SELECT repo_id, period, date, referrer, count, uniques FROM other.traffic_referrers
+         WHERE (repo_id, period) IN (SELECT repo_id, period FROM temp.later_readings);
+
+         INSERT INTO main.traffic_pages (repo_id, period, date, path, title, count, uniques)
+         SELECT repo_id, period, date, path, title, count, uniques FROM other.traffic_pages
+         WHERE (repo_id, period) IN (SELECT repo_id, period FROM temp.later_readings);
+
+         DROP TABLE temp.later_readings;
 
          INSERT OR IGNORE INTO repo_daily
            (repo_id, date, stars, forks, open_issues, open_prs, downloads)

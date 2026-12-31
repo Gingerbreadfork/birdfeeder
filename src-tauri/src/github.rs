@@ -492,15 +492,18 @@ impl GitHub {
         let views_url = format!("/repos/{repo}/traffic/views");
         let clones_url = format!("/repos/{repo}/traffic/clones");
         let referrers_url = format!("/repos/{repo}/traffic/popular/referrers");
-        let (views, clones, referrers) = tokio::join!(
+        let pages_url = format!("/repos/{repo}/traffic/popular/paths");
+        let (views, clones, referrers, pages) = tokio::join!(
             self.get::<TrafficSeries>(&views_url),
             self.get::<TrafficSeries>(&clones_url),
             self.get::<Vec<Referrer>>(&referrers_url),
+            self.get::<Vec<Page>>(&pages_url),
         );
         Ok(Traffic {
             views: views?.days(),
             clones: clones?.days(),
             referrers: referrers?,
+            pages: pages.ok(),
         })
     }
 }
@@ -808,9 +811,23 @@ pub struct Referrer {
     pub uniques: i64,
 }
 
+/// A page of a repo on github.com and how often it was opened.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Page {
+    /// The address without the host, such as `/me/tool/issues`.
+    pub path: String,
+    #[serde(default)]
+    pub title: String,
+    pub count: i64,
+    pub uniques: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct Traffic {
     pub views: Vec<TrafficPoint>,
     pub clones: Vec<TrafficPoint>,
+    /// The busiest sources of the last 14 days.
     pub referrers: Vec<Referrer>,
+    /// The most opened pages of the last 14 days, or nothing when they could not be read.
+    pub pages: Option<Vec<Page>>,
 }

@@ -146,12 +146,27 @@ CREATE TABLE IF NOT EXISTS sightings (
   noticed_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS referrers (
+-- GitHub totals referrers over 14 days, so one reading is kept for each fortnight.
+-- period counts fortnights since 1970 and date is the day of the reading.
+CREATE TABLE IF NOT EXISTS traffic_referrers (
   repo_id TEXT NOT NULL,
+  period INTEGER NOT NULL,
+  date TEXT NOT NULL,
   referrer TEXT NOT NULL,
   count INTEGER NOT NULL,
   uniques INTEGER NOT NULL,
-  PRIMARY KEY (repo_id, referrer)
+  PRIMARY KEY (repo_id, period, referrer)
+);
+
+CREATE TABLE IF NOT EXISTS traffic_pages (
+  repo_id TEXT NOT NULL,
+  period INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  path TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL,
+  uniques INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, period, path)
 );
 ";
 
@@ -163,7 +178,22 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE people ADD COLUMN following INTEGER;
      ALTER TABLE people ADD COLUMN top_repo TEXT;
      ALTER TABLE people ADD COLUMN top_repo_stars INTEGER",
+    // Moves the one reading in the old referrers table across. A new database has no such table.
+    "CREATE TABLE IF NOT EXISTS referrers (repo_id TEXT, referrer TEXT, count INTEGER, uniques INTEGER);
+     INSERT OR IGNORE INTO traffic_referrers (repo_id, period, date, referrer, count, uniques)
+     SELECT r.repo_id, CAST(julianday(substr(p.traffic_at, 1, 10)) - 2440587.5 AS INTEGER) / 14,
+            substr(p.traffic_at, 1, 10), r.referrer, r.count, r.uniques
+     FROM referrers r JOIN repos p ON p.id = r.repo_id
+     WHERE julianday(substr(p.traffic_at, 1, 10)) IS NOT NULL;
+     DROP TABLE referrers",
 ];
+
+/// The fortnight a day falls in, counted from 1970. Days are YYYY-MM-DD.
+pub fn fortnight(day: &str) -> Option<i64> {
+    let day = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1)?;
+    Some(day.signed_duration_since(epoch).num_days() / 14)
+}
 
 /// The schema version of a database that has had every change.
 pub const CURRENT_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -225,7 +255,8 @@ pub fn forget_account(conn: &mut Connection) -> Result<()> {
         "followers",
         "stargazers",
         "traffic_daily",
-        "referrers",
+        "traffic_referrers",
+        "traffic_pages",
         "packages",
         "package_daily",
         "people",

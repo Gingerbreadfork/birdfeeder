@@ -279,7 +279,7 @@
       <input type="checkbox" class="switch" bind:checked={settings.track_traffic} onchange={save} />
       <span>
         Visitor traffic
-        <small>Views, clones and referrers, read at most every three hours.</small>
+        <small>Views, clones, referrers and popular pages, read at most every three hours.</small>
       </span>
     </label>
   </section>

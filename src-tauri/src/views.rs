@@ -1,6 +1,6 @@
 //! Read-only queries behind the app's screens.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
 use chrono::{Duration, Local, SecondsFormat, Utc};
@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::apply::glob_match;
 use crate::db;
-use crate::github::{Asset, Referrer, User};
+use crate::github::{Asset, Page, Referrer, User};
 use crate::highlights::{self, Familiar, Goal, Records, Sighting, Streak, Visitor};
 use crate::registries::Package;
 
@@ -361,7 +361,58 @@ pub struct RepoDetail {
     pub star_series: Vec<Point>,
     pub releases: Vec<ReleaseRow>,
     pub traffic: Vec<TrafficDay>,
+    /// Where visitors came from and what they opened, newest fortnight first.
+    pub sources: Vec<Sources>,
+}
+
+/// One reading of a repo's referrers and most opened pages.
+#[derive(Debug, Serialize)]
+pub struct Sources {
+    /// The last of the 14 days the reading covers.
+    pub date: String,
     pub referrers: Vec<Referrer>,
+    pub pages: Vec<Page>,
+}
+
+fn sources(conn: &Connection, id: &str) -> Result<Vec<Sources>> {
+    let mut found: BTreeMap<i64, Sources> = BTreeMap::new();
+    fn reading(found: &mut BTreeMap<i64, Sources>, period: i64, date: String) -> &mut Sources {
+        found.entry(period).or_insert_with(|| Sources {
+            date,
+            referrers: Vec::new(),
+            pages: Vec::new(),
+        })
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT period, date, referrer, count, uniques FROM traffic_referrers
+         WHERE repo_id = ?1 ORDER BY count DESC, referrer",
+    )?;
+    let mut rows = stmt.query([id])?;
+    while let Some(r) = rows.next()? {
+        reading(&mut found, r.get(0)?, r.get(1)?)
+            .referrers
+            .push(Referrer {
+                referrer: r.get(2)?,
+                count: r.get(3)?,
+                uniques: r.get(4)?,
+            });
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT period, date, path, title, count, uniques FROM traffic_pages
+         WHERE repo_id = ?1 ORDER BY count DESC, path",
+    )?;
+    let mut rows = stmt.query([id])?;
+    while let Some(r) = rows.next()? {
+        reading(&mut found, r.get(0)?, r.get(1)?).pages.push(Page {
+            path: r.get(2)?,
+            title: r.get(3)?,
+            count: r.get(4)?,
+            uniques: r.get(5)?,
+        });
+    }
+    Ok(found.into_values().rev().collect())
 }
 
 pub fn repo_detail(conn: &Connection, id: &str, ignore: &[String]) -> Result<Option<RepoDetail>> {
@@ -385,24 +436,11 @@ pub fn repo_detail(conn: &Connection, id: &str, ignore: &[String]) -> Result<Opt
         })?
         .collect::<rusqlite::Result<_>>()?;
 
-    let mut stmt = conn.prepare(
-        "SELECT referrer, count, uniques FROM referrers WHERE repo_id = ?1 ORDER BY count DESC",
-    )?;
-    let referrers = stmt
-        .query_map([id], |r| {
-            Ok(Referrer {
-                referrer: r.get(0)?,
-                count: r.get(1)?,
-                uniques: r.get(2)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-
     Ok(Some(RepoDetail {
         star_series: star_series(conn, Some(id), repo.stars)?,
         releases: releases(conn, id, ignore)?,
         traffic,
-        referrers,
+        sources: sources(conn, id)?,
         repo,
     }))
 }

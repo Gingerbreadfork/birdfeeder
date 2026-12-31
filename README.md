@@ -94,8 +94,10 @@ Click a square and the list beside it narrows to that day.
 
 **Keeps the traffic GitHub forgets.** Views and clones are read every few hours and kept
 for good, so six months from now you can still find the week a link reached the front
-page. A sudden crowd gets its own notification, along with where it came from, and so does
-a repository whose stars run well ahead of its usual week.
+page. Where the visitors came from and which pages they opened are kept too, one reading
+for each fortnight, so that week also says who sent them. A sudden crowd gets its own
+notification, along with where it came from, and so does a repository whose stars run well
+ahead of its usual week.
 
 <p align="center">
   <picture>
@@ -265,7 +267,7 @@ Each check lists your repositories in one request and compares the counts with w
 saw last time. Only repositories that changed are read in detail. On a small account a
 check where nothing happened costs five requests against GitHub's allowance of five
 thousand an hour, and one more for every ten repositories that publish releases. Traffic
-costs three requests per repository and is read at most every three hours, and a visitor's
+costs four requests per repository and is read at most every three hours, and a visitor's
 profile is read once, the first time they turn up. An account that can be sponsored costs
 one more request each check. One that cannot is asked about once a day. A package's
 downloads are read from its registry every six hours.
@@ -275,6 +277,11 @@ stargazers and looks for the name that has gone from it. A short list arrives wi
 check. A longer one is read again only when a star is lost, at one request for every
 hundred stargazers, and past three thousand stars the loss is counted without a name.
 GitHub counts a few stars from accounts it will not list, and those stay a number too.
+
+GitHub totals referrers and popular pages over the last 14 days and gives no figure for a
+single day, so Birdfeeder keeps the last reading it made in each fortnight. Checked daily,
+that is the fortnight to within a few hours. After a gap, a reading reaches back into the
+fortnight before it, which is why each one is shown with the day it was made.
 
 Signing in uses GitHub's device flow, which needs no server and no secret in the app: it
 asks GitHub for a code, then asks every few seconds whether the code has been approved.

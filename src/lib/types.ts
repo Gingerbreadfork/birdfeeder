@@ -262,12 +262,30 @@ export interface Referrer {
   uniques: number;
 }
 
+/** A page of a repository on github.com. */
+export interface Page {
+  /** The address without the host, such as /me/tool/issues. */
+  path: string;
+  title: string;
+  count: number;
+  uniques: number;
+}
+
+/** One reading of a repository's referrers and most opened pages. */
+export interface Sources {
+  /** The last of the 14 days the reading covers, as a UTC day. */
+  date: string;
+  referrers: Referrer[];
+  pages: Page[];
+}
+
 export interface RepoDetail {
   repo: RepoRow;
   star_series: Point[];
   releases: ReleaseRow[];
   traffic: TrafficDay[];
-  referrers: Referrer[];
+  /** Where visitors came from and what they opened, newest fortnight first. */
+  sources: Sources[];
 }
 
 export interface RepoDownloads {

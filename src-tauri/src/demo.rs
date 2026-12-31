@@ -645,12 +645,55 @@ impl Sample<'_> {
             ("reddit.com", 7),
             ("duckduckgo.com", 5),
         ];
-        for (repo, scale) in [("seedcake", 60), ("teapot", 14), ("windowbox", 9)] {
-            for (source, share) in sources {
-                self.conn.execute(
-                    "INSERT INTO referrers (repo_id, referrer, count, uniques) VALUES (?1, ?2, ?3, ?4)",
-                    params![Self::id(repo), source, share * scale / 10, share * scale / 22 + 1],
-                )?;
+        let pages = [
+            ("", "", 46),
+            ("/blob/main/README.md", "README.md", 21),
+            ("/releases", "Releases", 15),
+            ("/issues", "Issues", 9),
+            ("/tree/main/examples", "examples", 6),
+            ("/pulls", "Pull requests", 3),
+        ];
+        // Half a year of fortnights, each a little quieter than the one after it.
+        for back in 0..13 {
+            let day = self.now - Duration::days(back * 14);
+            let date = day.format("%Y-%m-%d").to_string();
+            let Some(period) = db::fortnight(&date) else {
+                continue;
+            };
+            for (repo, scale) in [("seedcake", 60), ("teapot", 14), ("windowbox", 9)] {
+                let scale = scale * (26 - back) / 26;
+                // Hacker News sends visitors in two of the fortnights only.
+                let listed = sources.iter().filter(|(source, _)| {
+                    *source != "news.ycombinator.com" || back == 0 || back == 7
+                });
+                for (source, share) in listed {
+                    let count = share * scale / 10 + self.dice.below(3);
+                    self.conn.execute(
+                        "INSERT INTO traffic_referrers (repo_id, period, date, referrer, count, uniques)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![Self::id(repo), period, date, source, count, count * 5 / 11 + 1],
+                    )?;
+                }
+                for (path, title, share) in pages {
+                    let count = share * scale / 10 + self.dice.below(3);
+                    let title = match title {
+                        "" => Self::full(repo),
+                        title => format!("{title} · {}", Self::full(repo)),
+                    };
+                    self.conn.execute(
+                        "INSERT INTO traffic_pages (repo_id, period, date, path, title, count, uniques)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        params![
+                            Self::id(repo),
+                            period,
+                            date,
+                            format!("/{}{path}", Self::full(repo)),
+                            title,
+                            count,
+                            count * 5 / 11 + 1
+                        ],
+                    )?;
+                }
             }
         }
         Ok(())

@@ -5,7 +5,7 @@
   import ReleaseList from "./ReleaseList.svelte";
   import RepoCard from "./RepoCard.svelte";
   import { open } from "./api";
-  import { num, plural } from "./format";
+  import { addDays, num, plural, shortDate } from "./format";
   import { repoName } from "./kinds";
   import { narrow, watcher } from "./state.svelte";
   import type { RepoDetail } from "./types";
@@ -43,7 +43,26 @@
     ),
   );
   const hasTraffic = $derived(detail.traffic.some((d) => d.views > 0 || d.clones > 0));
-  const topReferrer = $derived(Math.max(1, ...detail.referrers.map((r) => r.count)));
+
+  /** The day of the reading on show. The newest is shown until another is chosen. */
+  let chosen = $state<string | null>(null);
+  const reading = $derived(detail.sources.find((s) => s.date === chosen) ?? detail.sources.at(0));
+  const topReferrer = $derived(Math.max(1, ...(reading?.referrers ?? []).map((r) => r.count)));
+  const topPage = $derived(Math.max(1, ...(reading?.pages ?? []).map((p) => p.count)));
+
+  /** GitHub counts traffic by UTC day, so the newest reading is current if made today or yesterday. */
+  function span(date: string): string {
+    const yesterday = addDays(new Date().toISOString().slice(0, 10), -1);
+    const current = date === detail.sources.at(0)?.date && date >= yesterday;
+    return current ? "Last 14 days" : `14 days to ${shortDate(date)}`;
+  }
+
+  /** A page's address within the repository. */
+  function pageName(path: string): string {
+    const root = `/${repo.name}`.toLowerCase();
+    const rest = path.toLowerCase().startsWith(root) ? path.slice(root.length) : path;
+    return rest === "" || rest === "/" ? "Front page" : rest;
+  }
 
   function showActivity() {
     watcher.setRepoFilter({ id: repo.id, name });
@@ -116,10 +135,35 @@
         />
       </div>
     </div>
-    {#if detail.referrers.length}
-      <h3 class="spaced">Where visitors came from, last 14 days</h3>
-      <ul class="referrers">
-        {#each detail.referrers as r (r.referrer)}
+  {:else if repo.views.length}
+    <p class="muted">No views or clones in the last 14 days.</p>
+  {:else}
+    <p class="muted">
+      Traffic has not been read for this repository yet. It needs push access, and traffic tracking
+      to be on in Settings.
+    </p>
+  {/if}
+  {#if reading}
+    <div class="sources">
+      <h3>Where visitors came from</h3>
+      {#if detail.sources.length > 1}
+        <select
+          class="field"
+          aria-label="Fortnight"
+          value={reading.date}
+          onchange={(e) => (chosen = e.currentTarget.value)}
+        >
+          {#each detail.sources as s (s.date)}
+            <option value={s.date}>{span(s.date)}</option>
+          {/each}
+        </select>
+      {:else}
+        <span class="muted">{span(reading.date)}</span>
+      {/if}
+    </div>
+    {#if reading.referrers.length}
+      <ul class="shares">
+        {#each reading.referrers as r (r.referrer)}
           <li>
             <span class="selectable">{r.referrer}</span>
             <span class="track" aria-hidden="true">
@@ -130,14 +174,24 @@
           </li>
         {/each}
       </ul>
+    {:else}
+      <p class="muted">GitHub listed no referrers for these two weeks.</p>
     {/if}
-  {:else if repo.views.length}
-    <p class="muted">No views or clones in the last 14 days.</p>
-  {:else}
-    <p class="muted">
-      Traffic has not been read for this repository yet. It needs push access, and traffic tracking
-      to be on in Settings.
-    </p>
+    {#if reading.pages.length}
+      <h3 class="spaced">What they opened</h3>
+      <ul class="shares pages">
+        {#each reading.pages as p (p.path)}
+          <li>
+            <span class="selectable" title={p.title}>{pageName(p.path)}</span>
+            <span class="track" aria-hidden="true">
+              <span class="fill" style:width="{(p.count / topPage) * 100}%"></span>
+            </span>
+            <span>{num(p.count)}</span>
+            <span class="muted">{plural(p.uniques, "visitor")}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </section>
 
@@ -199,6 +253,19 @@
     font-weight: 550;
   }
 
+  .sources {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 18px 0 8px;
+    font-size: var(--fs-sm);
+  }
+
+  .sources h3 {
+    margin: 0;
+  }
+
   h3.spaced {
     margin-top: 18px;
   }
@@ -209,14 +276,14 @@
     gap: 20px 28px;
   }
 
-  .referrers {
+  .shares {
     margin: 0;
     padding: 0;
     list-style: none;
     font-size: var(--fs-row);
   }
 
-  .referrers li {
+  .shares li {
     display: grid;
     grid-template-columns: minmax(120px, 22ch) 1fr 6ch 11ch;
     align-items: center;
@@ -224,13 +291,17 @@
     padding: 4px 0;
   }
 
-  .referrers li > :first-child {
+  .pages li {
+    grid-template-columns: minmax(120px, 34ch) 1fr 6ch 11ch;
+  }
+
+  .shares li > :first-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .referrers li > :nth-child(n + 3) {
+  .shares li > :nth-child(n + 3) {
     text-align: right;
     white-space: nowrap;
   }
@@ -273,11 +344,11 @@
     }
 
     /* The bar and the count keep their place; unique visitors are left out. */
-    .referrers li {
+    .shares li {
       grid-template-columns: minmax(0, 1fr) 28% 6ch;
     }
 
-    .referrers li > :nth-child(4) {
+    .shares li > :nth-child(4) {
       display: none;
     }
   }
