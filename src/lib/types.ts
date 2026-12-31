@@ -334,6 +334,8 @@ export interface Settings {
   watch_hacker_news: boolean;
   notifications: boolean;
   notify: NotifyKinds;
+  /** Notifies about a star only when it comes from a notable visitor. */
+  notable_stars_only: boolean;
   celebrate: boolean;
   theme: Theme;
   keep_running: boolean;

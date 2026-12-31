@@ -65,6 +65,11 @@ pub struct Notice {
     /// The person the notice is about, so their profile can be added to it.
     #[serde(skip)]
     pub actor: Option<String>,
+    /// Whether the person has a large following, is followed by the viewer, or maintains
+    /// a well-starred repository. Also true for someone whose profile has not been read.
+    /// Set when they are introduced.
+    #[serde(skip)]
+    pub notable: bool,
 }
 
 pub fn plural(n: i64, one: &str, many: &str) -> String {
@@ -259,6 +264,7 @@ pub fn repo(
                     title: format!("{} forked {name}", fork.owner.login),
                     body: plural(repo.forks_count, "fork", "forks"),
                     actor: Some(fork.owner.login.clone()),
+                    notable: false,
                 });
             }
         }
@@ -329,6 +335,7 @@ fn stars(
                     title: format!("{login} starred {name}"),
                     body: plural(star_count, "star", "stars"),
                     actor: Some(login.clone()),
+                    notable: false,
                 });
             }
         }
@@ -373,6 +380,7 @@ fn stars(
             title: format!("{name} gained {}", plural(-lost, "more star", "more stars")),
             body: plural(star_count, "star", "stars"),
             actor: None,
+            notable: false,
         });
     }
 
@@ -562,6 +570,7 @@ fn ticket(
             title: format!("New {what} in {}", ctx.short(&repo.full_name)),
             body: format!("{who} opened #{}: {}", ticket.number, ticket.title),
             actor: None,
+            notable: false,
         });
     }
     Ok(())
@@ -626,6 +635,7 @@ fn milestone(
             },
             body: String::new(),
             actor: None,
+            notable: false,
         });
     }
     Ok(())
@@ -700,6 +710,7 @@ fn releases(
                         title: format!("{name} {} published", release.tag_name),
                         body: release.name.clone().unwrap_or_default(),
                         actor: None,
+                        notable: false,
                     });
                 }
                 if fresh { counted } else { 0 }
@@ -788,6 +799,7 @@ fn releases(
                 .collect::<Vec<_>>()
                 .join(", "),
             actor: None,
+            notable: false,
         });
     }
 
@@ -924,6 +936,7 @@ pub fn followers(
             title: format!("{} followed you", f.login),
             body: plural(total, "follower", "followers"),
             actor: Some(f.login.clone()),
+            notable: false,
         });
     }
 
@@ -1041,6 +1054,7 @@ pub fn sponsors(
                     None => plural(news.total, "sponsor", "sponsors"),
                 },
                 actor: Some(who.login.clone()),
+                notable: false,
             });
         }
     }
@@ -1217,6 +1231,7 @@ pub fn inbox(
                     _ => thread.subject.title.clone(),
                 },
                 actor: None,
+                notable: false,
             });
         }
     }
@@ -1325,6 +1340,7 @@ pub fn traffic(
                 None => format!("{} today", plural(today.count, "view", "views")),
             },
             actor: None,
+            notable: false,
         });
     } else {
         conn.execute(

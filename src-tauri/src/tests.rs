@@ -1419,6 +1419,7 @@ fn well_followed_visitors_are_introduced() {
         title: format!("{who} starred tool"),
         body: "38 stars".into(),
         actor: Some(who.into()),
+        notable: false,
     };
 
     let mut rare = notice("hawk");
@@ -1433,6 +1434,7 @@ fn well_followed_visitors_are_introduced() {
     crate::highlights::introduce(&conn, &mut common).unwrap();
     assert_eq!(common.title, "wren starred tool");
     assert_eq!(common.body, "38 stars");
+    assert!(rare.notable);
 }
 
 /// Records a star on a second and third repo, which `star_at` cannot.
@@ -1459,6 +1461,7 @@ fn a_visitor_is_introduced_by_more_than_their_following() {
         title: format!("{who} starred tool"),
         body: "38 stars".into(),
         actor: Some(who.into()),
+        notable: false,
     };
 
     let mut followed = notice("finch");
@@ -1473,6 +1476,14 @@ fn a_visitor_is_introduced_by_more_than_their_following() {
         maintainer.body,
         "heron is followed by 250. They maintain heron/pond, which has 4,200 stars."
     );
+    assert!(followed.notable && maintainer.notable);
+
+    // Only a profile that has been read can rule someone out.
+    let mut ordinary = notice("wren");
+    crate::highlights::introduce(&conn, &mut ordinary).unwrap();
+    let mut unread = notice("stranger");
+    crate::highlights::introduce(&conn, &mut unread).unwrap();
+    assert!(!ordinary.notable && unread.notable);
 
     star_on(&conn, "R_1", "me/tool", "wren", BEFORE);
     star_on(&conn, "R_2", "me/other", "wren", AFTER);
@@ -2072,6 +2083,7 @@ fn notifications_follow_the_settings_and_fold_a_burst() {
         title: title.into(),
         body: format!("{title} body"),
         actor: None,
+        notable: false,
     };
     let mut settings = Settings::default();
     settings.notify.downloads = false;
@@ -2095,6 +2107,33 @@ fn notifications_follow_the_settings_and_fold_a_burst() {
 
     settings.notifications = false;
     assert!(to_show(&settings, &many).is_empty());
+}
+
+#[test]
+fn stars_can_be_limited_to_notable_visitors() {
+    use crate::settings::Settings;
+    use crate::watch::to_show;
+    let notice = |kind: &'static str, title: &str, notable: bool| Notice {
+        kind,
+        title: title.into(),
+        body: String::new(),
+        actor: Some("someone".into()),
+        notable,
+    };
+    let heard = [
+        notice("star", "wren starred tool", false),
+        notice("star", "hawk starred tool", true),
+        notice("fork", "wren forked tool", false),
+    ];
+    let titles = |settings: &Settings| -> Vec<String> {
+        to_show(settings, &heard).into_iter().map(|n| n.0).collect()
+    };
+
+    let mut settings = Settings::default();
+    assert_eq!(titles(&settings).len(), 3);
+
+    settings.notable_stars_only = true;
+    assert_eq!(titles(&settings), ["hawk starred tool", "wren forked tool"]);
 }
 
 #[test]

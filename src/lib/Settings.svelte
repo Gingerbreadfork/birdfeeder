@@ -313,6 +313,22 @@
       {/each}
     </fieldset>
     <label class="row">
+      <input
+        type="checkbox"
+        class="switch"
+        bind:checked={settings.notable_stars_only}
+        disabled={!settings.notifications || !settings.notify.star}
+        onchange={save}
+      />
+      <span>
+        Only notify about stars from notable visitors
+        <small>
+          Someone followed by a thousand people or more, someone you follow, or the maintainer of
+          a repository with a thousand stars. Every star still appears in the list.
+        </small>
+      </span>
+    </label>
+    <label class="row">
       <input type="checkbox" class="switch" bind:checked={settings.celebrate} onchange={save} />
       <span>
         Celebrate milestones and rare birds in the window

@@ -71,6 +71,8 @@ pub struct Settings {
     pub watch_hacker_news: bool,
     pub notifications: bool,
     pub notify: NotifyKinds,
+    /// Notifies about a star only when it comes from a notable visitor. Off unless asked for.
+    pub notable_stars_only: bool,
     /// Shows the bird and a scatter of seed in the window for milestones and the like.
     pub celebrate: bool,
     /// "light", "dark", or "system" to follow the computer or phone.
@@ -100,6 +102,7 @@ impl Default for Settings {
             watch_hacker_news: false,
             notifications: true,
             notify: NotifyKinds::default(),
+            notable_stars_only: false,
             celebrate: true,
             theme: "system".into(),
             keep_running: true,

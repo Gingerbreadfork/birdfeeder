@@ -794,6 +794,7 @@ pub fn note_sightings(conn: &Connection, ctx: &Ctx, notices: &mut Vec<Notice>) -
             title: format!("New on your life list: {}", sighting.title),
             body: sighting.detail.unwrap_or_else(|| sighting.how.to_string()),
             actor: None,
+            notable: false,
         });
     }
     if !seeded {
@@ -865,6 +866,7 @@ pub fn note_record(conn: &Connection, ctx: &Ctx, notices: &mut Vec<Notice>) -> R
                 n => format!("The record was {n}."),
             },
             actor: None,
+            notable: false,
         });
     }
     Ok(())
@@ -943,6 +945,7 @@ pub fn note_trends(conn: &Connection, ctx: &Ctx, notices: &mut Vec<Notice>) -> R
                     ),
                 },
                 actor: None,
+                notable: false,
             });
         }
     }
@@ -982,6 +985,7 @@ pub fn note_streak(conn: &Connection, ctx: &Ctx, notices: &mut Vec<Notice>) -> R
                 plural(streak.year, "contribution", "contributions")
             ),
             actor: None,
+            notable: false,
         });
     }
     Ok(())
@@ -1045,6 +1049,7 @@ pub fn note_stories(
                     title: format!("{short} is on Hacker News"),
                     body: story.title.clone(),
                     actor: None,
+                    notable: false,
                 });
             }
             continue;
@@ -1062,6 +1067,7 @@ pub fn note_stories(
                 title: format!("{short} passed 100 points on Hacker News"),
                 body: story.title.clone(),
                 actor: None,
+                notable: false,
             });
         }
     }
@@ -1255,6 +1261,10 @@ pub fn introduce(conn: &Connection, notice: &mut Notice) -> Result<()> {
     if !said.is_empty() {
         notice.body = said.join(" ");
     }
+    // Someone whose profile has not been read is let through, since they may be notable.
+    notice.notable = following != Some(false)
+        || followers >= RARE
+        || top_repo_stars.is_some_and(|stars| stars >= NOTED_REPO);
     if followers >= RARE {
         notice.title = format!("Rare bird: {}", notice.title);
     } else if following == Some(true) {

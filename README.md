@@ -134,7 +134,8 @@ name yourself, it is the only time the app talks to anything other than GitHub.
 notification, and so does anything older that turns up afterwards, such as a repository
 you start including. After that you only hear about what is new. Your own activity never
 notifies, and neither do issues, pull requests or releases opened by bots. Each kind of
-notification has its own switch.
+notification has its own switch, and one more limits stars to the visitors worth a second
+look: a rare bird, someone you follow, or a known maintainer. It is off unless you ask.
 
 **Keeps watching.** Close the window and Birdfeeder carries on in the background. Its tray
 icon turns gold when something is waiting. It can start when you log in, and it checks as

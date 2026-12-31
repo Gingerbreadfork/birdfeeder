@@ -322,6 +322,7 @@ pub fn to_show(settings: &Settings, notices: &[Notice]) -> Vec<(String, String)>
     let wanted: Vec<&Notice> = notices
         .iter()
         .filter(|n| settings.notify.allows(n.kind))
+        .filter(|n| n.notable || n.kind != "star" || !settings.notable_stars_only)
         .collect();
     if wanted.len() <= 3 {
         return wanted
