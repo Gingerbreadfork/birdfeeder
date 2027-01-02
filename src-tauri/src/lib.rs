@@ -17,6 +17,7 @@ mod tests;
 mod transfer;
 #[cfg(desktop)]
 mod tray;
+mod update;
 mod views;
 mod watch;
 
@@ -149,6 +150,7 @@ pub fn run() {
             commands::note_window,
             commands::latest_release,
             commands::set_foreground,
+            update::install_rpm,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Birdfeeder");

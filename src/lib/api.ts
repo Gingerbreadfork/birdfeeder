@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type {
   AuthInfo,
@@ -61,6 +61,12 @@ export const api = {
   markSeen: () => invoke<number>("mark_seen"),
   setForeground: (visible: boolean) => invoke<void>("set_foreground", { visible }),
   latestRelease: () => invoke<{ version: string; notes: string } | null>("latest_release"),
+  /** Downloads the newest release's .rpm and installs it, reporting the download from 0 to 1. */
+  installRpm: (onProgress: (fraction: number) => void) => {
+    const progress = new Channel<number>();
+    progress.onmessage = onProgress;
+    return invoke<void>("install_rpm", { progress });
+  },
 };
 
 /** Shows a file in the file manager. */

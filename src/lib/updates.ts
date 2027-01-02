@@ -26,6 +26,8 @@ export async function checkForUpdate(): Promise<UpdateHandle | null> {
     version: update.version,
     notes: update.body ?? "",
     async install(onProgress) {
+      // rpm refuses the unsigned package when the updater plugin installs it.
+      if ((await bundleType()) === BundleType.Rpm) return api.installRpm(onProgress);
       let total = 0;
       let got = 0;
       await update.downloadAndInstall((event) => {
@@ -42,15 +44,20 @@ export async function checkForUpdate(): Promise<UpdateHandle | null> {
   };
 }
 
+/** The kind of package this copy was installed from, when it can be told. */
+async function bundleType(): Promise<BundleType | null> {
+  try {
+    return await getBundleType();
+  } catch {
+    return null;
+  }
+}
+
 /** Whether an update goes through the package manager, which asks for a password. */
 export async function asksForPassword(): Promise<boolean> {
   if (mobile) return false;
-  try {
-    const type = await getBundleType();
-    return type === BundleType.Deb || type === BundleType.Rpm;
-  } catch {
-    return false;
-  }
+  const type = await bundleType();
+  return type === BundleType.Deb || type === BundleType.Rpm;
 }
 
 export { relaunch };

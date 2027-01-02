@@ -210,7 +210,10 @@ After that Birdfeeder updates itself, whichever Linux package you chose. Every p
 signed and the signature is checked before anything is installed. On Android a new release
 is announced in the app, and its APK installs over the old one. A `.deb` or `.rpm` update asks
 for your password, since it goes through the package manager. Version 0.1.0 came before
-the updater, so it has to be replaced by hand once.
+the updater, so it has to be replaced by hand once. So does an `.rpm` install of 0.3.1 or
+earlier on a system whose RPM refuses unsigned packages, as Fedora's now does: the update
+fails with "Failed to install package", and installing the new `.rpm` with `dnf` as above
+gets past it.
 
 ## Signing in
 

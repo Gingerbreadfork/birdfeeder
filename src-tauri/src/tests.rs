@@ -2220,6 +2220,31 @@ fn a_release_is_newer_by_its_numbers_not_its_text() {
     assert!(!newer("0.1.1-beta", "0.1.1"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_rpm_install_says_why() {
+    use crate::update::linux::outcome;
+    assert_eq!(outcome(Some(0), b"warning: ignored"), Ok(()));
+    assert_eq!(
+        outcome(
+            Some(126),
+            b"Error executing command as another user: Request dismissed"
+        ),
+        Err("The password prompt was closed.".to_string())
+    );
+    assert_eq!(
+        outcome(
+            Some(2),
+            b"\tpackage birdfeeder-0:0.3.1-1.x86_64 does not verify: no signature\n"
+        ),
+        Err("package birdfeeder-0:0.3.1-1.x86_64 does not verify: no signature".to_string())
+    );
+    assert_eq!(
+        outcome(None, b""),
+        Err("rpm stopped without saying why.".to_string())
+    );
+}
+
 #[test]
 fn a_card_is_named_after_its_repository() {
     use crate::commands::card_stem;
